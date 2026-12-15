@@ -23,7 +23,7 @@ import os
 import time
 from urllib.parse import quote
 from aletheia.reasoning.datalog_reasoner import DatalogReasoner
-from aletheia.reasoning.engine import ReasoningEngine
+from aletheia.reasoning.engine import ReasoningEngine, resolve_center_id
 from aletheia.reasoning.finding_framework import (
     entity_profile_aggregate_evidence,
     plain_reasoning_conclusion,
@@ -368,14 +368,10 @@ class TraversalMixin:
             })
 
         graph_degree = graph_context.get("degree") or {}
-        # related_nodes' ids are always bare Nebula vertex ids (see
-        # compact_node/_scoped_graph_prompt_context), never "Type:Id"
-        # prefixed -- match against the bare id or this lookup silently
-        # never fires on real graph-native data (same bug class as the
-        # center_id fix below).
-        center_id = str(scope.get("center_node") or "").split(":", 1)[-1]
+        related_nodes = graph_context.get("related_nodes") or []
+        center_id = resolve_center_id(scope.get("center_node"), {node.get("id") for node in related_nodes})
         display_label = metrics.get("label") or scope.get("center_node")
-        for node in graph_context.get("related_nodes") or []:
+        for node in related_nodes:
             if node.get("id") == center_id and node.get("label"):
                 display_label = node.get("label")
                 break
@@ -389,11 +385,6 @@ class TraversalMixin:
                 "url": item.get("url"),
             })
         language = scope.get("language")
-        # BFS/DFS inside _joint_graph_traversal_analysis/_edge_target_reasoning_units
-        # match against edge source/target, which are always bare Nebula
-        # vertex ids -- pass the bare id (not the "Type:Id"-prefixed
-        # scope.center_node) or every traversal silently visits nothing
-        # (same bug class already fixed in _datalog_transitive_evidence).
         traversal_analysis = self._joint_graph_traversal_analysis(
             display_label,
             center_id,
@@ -1345,11 +1336,12 @@ class TraversalMixin:
                     edge_keys.add(key)
             if local_node_ids:
                 nodes = sorted(nodes, key=lambda node: 0 if node.get("id") in local_node_ids else 1)
+        nodes_by_id = {node.get("id"): node for node in nodes if node.get("id")}
+        center_id = resolve_center_id(center_node, nodes_by_id)
         datalog_evidence = (
-            self._datalog_transitive_evidence(nodes, edges, center_node)
+            self._datalog_transitive_evidence(nodes, edges, center_node, center_id)
             if (approved or demo_mode) else None
         )
-        nodes_by_id = {node.get("id"): node for node in nodes if node.get("id")}
         adjacency = {}
         for edge in edges:
             source = edge.get("source")
@@ -1359,15 +1351,8 @@ class TraversalMixin:
             adjacency.setdefault(source, []).append(edge)
             adjacency.setdefault(target, []).append(edge)
 
-        # BFS/adjacency below is keyed on bare vertex ids (adjacency's keys
-        # come from edge.get("source")/edge.get("target"), which are never
-        # "Type:"-prefixed) -- use instance_id (the bare half of center_node,
-        # already split out above), not center_node itself, or every lookup
-        # here silently misses and this whole block degrades to a no-op
-        # (visited={center_node} that nothing ever matches, center_edges
-        # always empty, degree.center always 0).
-        visited = {instance_id}
-        frontier = {instance_id}
+        visited = {center_id}
+        frontier = {center_id}
         for _ in range(depth):
             next_frontier = set()
             for node_id in frontier:
@@ -1380,13 +1365,13 @@ class TraversalMixin:
             if not frontier:
                 break
 
-        center_edges = self._diversify_edges_by_relation(adjacency.get(instance_id, []))
+        center_edges = self._diversify_edges_by_relation(adjacency.get(center_id, []))
         center_neighbor_ids = []
         for edge in center_edges:
-            other = edge.get("target") if edge.get("source") == instance_id else edge.get("source")
+            other = edge.get("target") if edge.get("source") == center_id else edge.get("source")
             if other:
                 center_neighbor_ids.append(other)
-        ordered_node_ids = [instance_id] + center_neighbor_ids + [node_id for node_id in visited if node_id not in {instance_id, *center_neighbor_ids}]
+        ordered_node_ids = [center_id] + center_neighbor_ids + [node_id for node_id in visited if node_id not in {center_id, *center_neighbor_ids}]
         seen_ordered_nodes = set()
         scoped_nodes = []
         for node_id in ordered_node_ids:
@@ -1412,7 +1397,7 @@ class TraversalMixin:
         neighbor_type_counts = {}
         for edge in center_edges:
             degree_by_link[edge.get("label") or edge.get("link_key") or "edge"] = degree_by_link.get(edge.get("label") or edge.get("link_key") or "edge", 0) + 1
-            other = edge.get("target") if edge.get("source") == instance_id else edge.get("source")
+            other = edge.get("target") if edge.get("source") == center_id else edge.get("source")
             node_type = (nodes_by_id.get(other) or {}).get("type") or "unknown"
             neighbor_type_counts[node_type] = neighbor_type_counts.get(node_type, 0) + 1
 
@@ -1531,7 +1516,7 @@ class TraversalMixin:
             "datalog_evidence": datalog_evidence,
         }
 
-    def _datalog_transitive_evidence(self, nodes, edges, center_node):
+    def _datalog_transitive_evidence(self, nodes, edges, center_node, center_id):
         """Third, independent evidence strategy alongside ReasoningEngine's
         LLM-assisted path planner and this module's own heuristic joint-
         traversal ranking: run the *full fetched* graph (nodes/edges, before
@@ -1551,17 +1536,9 @@ class TraversalMixin:
         it can surface nodes beyond what the task's configured depth would
         otherwise show. Returns None (skip the evidence/SSE event entirely)
         when there are no edges to reason over or nothing new is derivable
-        beyond center_node's immediate neighbors.
-
-        center_node arrives as "Type:Id" (the reasoning task scope's own
-        convention), but graph_facts.py's facts -- like every node/edge
-        dict's own "id" field from full_graph()/local_rag_context() -- use
-        the bare vertex id, never "Type:"-prefixed. Query/compare using the
-        bare id (center_id below) so the Datalog match actually fires,
-        instead of silently matching nothing."""
-        if not edges or not center_node:
+        beyond center_node's immediate neighbors."""
+        if not edges or not center_id:
             return None
-        center_id = str(center_node).split(":", 1)[-1]
         reasoner = DatalogReasoner()
         try:
             load_facts(reasoner, nodes, edges)

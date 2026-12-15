@@ -32,6 +32,14 @@ def _jsonable(value):
     return value
 
 
+def resolve_center_id(reference, node_ids):
+    """Resolve a scoped reference against the vertex IDs used by this graph."""
+    if not reference or reference in node_ids:
+        return reference
+    bare_id = reference.split(":", 1)[-1]
+    return bare_id if bare_id in node_ids else reference
+
+
 class ReasoningEngine:
     def __init__(self, instance_repository, llm_planner=None):
         self.repo = instance_repository
@@ -774,14 +782,8 @@ class ReasoningEngine:
         """
         node_ids = {node.get("id") for node in nodes or []}
 
-        def _resolve(ref):
-            if not ref or ref in node_ids:
-                return ref
-            short_id = ref.split(":", 1)[1] if ":" in ref else ref
-            return short_id if short_id in node_ids else ref
-
-        center_node = _resolve(center_node)
-        target_center_node = _resolve(target_center_node)
+        center_node = resolve_center_id(center_node, node_ids)
+        target_center_node = resolve_center_id(target_center_node, node_ids)
 
         if center_node == target_center_node:
             return []
