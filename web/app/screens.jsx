@@ -664,6 +664,10 @@ function DiscoveredOntologyReview({
     ["range", payload.range],
     ["property_of", payload.property_of],
     ["trigger_event", payload.trigger_event],
+    ["trigger_condition", ["has", "lacks"].includes(payload.trigger_condition?.direction) && payload.trigger_condition.edge_type ? [
+      payload.trigger_condition.direction === "lacks" ? tXS(language, "lacks", "缺少") : tXS(language, "has", "存在"),
+      payload.trigger_condition.edge_type, payload.trigger_condition.target_type,
+    ].filter(Boolean).join(" ") : null],
     ["trigger_or_condition", payload.trigger_or_condition],
     ["preconditions", payload.preconditions],
     ["input_parameters", payload.input_parameters || payload.inputs],

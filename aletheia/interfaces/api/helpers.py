@@ -419,6 +419,7 @@ def _compact_candidate_payload(payload):
         "source_artifact_type",
         "ontology_part",
         "trigger_event",
+        "trigger_condition",
         "trigger_or_condition",
         "preconditions",
         "target_object_types",

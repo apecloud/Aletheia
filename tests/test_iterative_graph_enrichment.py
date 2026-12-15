@@ -2294,6 +2294,7 @@ class IterativeGraphEnrichmentTest(unittest.TestCase):
                         "label": "Close Waterway",
                         "description": "Close a waterway in response to an operational disruption.",
                         "trigger_event": "Waterway Disruption Event",
+                        "trigger_condition": {"direction": " HAS ", "edge_type": "DISRUPTS", "target_type": "Waterway"},
                         "trigger_or_condition": "shipping disruption threshold crossed",
                         "preconditions": ["waterway is not already closed"],
                         "target_object_types": ["Waterway"],
@@ -2373,6 +2374,9 @@ class IterativeGraphEnrichmentTest(unittest.TestCase):
         for proposal in proposals.values():
             self.assertEqual(agent._candidate_quality_issues(proposal), [])
         action_payload = proposals["Close Waterway"]["payload"]
+        condition = {"direction": "has", "edge_type": "DISRUPTS", "target_type": "Waterway"}
+        self.assertEqual(action_payload["trigger_condition"], condition)
+        self.assertEqual(action_payload["ontology_candidate"]["trigger_condition"], condition)
         self.assertEqual(action_payload["trigger_event"], "Waterway Disruption Event")
         self.assertEqual(action_payload["expected_effects"], ["set operational_status to Closed"])
         self.assertEqual(action_payload["ontology_candidate"]["preconditions"], ["waterway is not already closed"])

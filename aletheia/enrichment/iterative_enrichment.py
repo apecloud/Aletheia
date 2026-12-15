@@ -33,6 +33,7 @@ from urllib.parse import quote, urlparse
 from sqlalchemy import create_engine, func, inspect, text
 from sqlalchemy.orm import sessionmaker
 
+from aletheia.ontology.registry import normalize_trigger_condition
 from aletheia.ontology.store import (
     GraphIdentityIndex,
     GraphDeepResearchBenchmarkRun,
@@ -1025,6 +1026,7 @@ def _candidate_identity_payload(item: dict[str, Any]) -> dict[str, Any]:
         property_of = str(payload.get("property_of") or "").strip()
         operational_shape = {
             "trigger_event": payload.get("trigger_event") or ontology_candidate.get("trigger_event"),
+            "trigger_condition": payload.get("trigger_condition") or ontology_candidate.get("trigger_condition"),
             "trigger_or_condition": payload.get("trigger_or_condition") or ontology_candidate.get("trigger_or_condition"),
             "preconditions": payload.get("preconditions") or ontology_candidate.get("preconditions"),
             "event_time": payload.get("event_time") or ontology_candidate.get("event_time"),
@@ -1910,6 +1912,7 @@ def _run_research_semantic_llm(source_text: str, frontier_item: dict[str, Any], 
             "For actions, propose operational responses that a human or agent could execute against objects in response to events or states, including required inputs, target object types, expected object/property/link changes, and guardrails.",
             "For actions, distinguish trigger_event (the state change that makes the action relevant) from preconditions (additional conditions that must still hold for the action to be valid to take right now, e.g. the target object must not already be in a terminal/handled state).",
             "For actions, express guardrails as a structured object with is_destructive, is_reversible, and requires_human_approval booleans plus a notes array for free-text caveats -- not a plain list of sentences.",
+            "For actions whose trigger_event reduces to a single edge presence/absence check (e.g. 'has no CLOSES edge to any Issue'), also fill trigger_condition as {edge_type, direction: has|lacks, target_type}. Leave trigger_condition unset when the trigger is a threshold, count, or time-window condition that doesn't reduce to one edge check -- trigger_event's free text always remains the source of truth.",
             "For functions, propose computations or derived indicators needed to evaluate state, risk, impact, priority, capacity, exposure, cost, or recommendation logic.",
             "For policies, propose constraints, approval rules, thresholds, permissions, or review gates that should govern actions.",
             "Coverage gate: if a recommendation semantic item is emitted, emit at least one action ontology candidate grounded in the same evidence quote.",
@@ -1937,7 +1940,13 @@ def _run_research_semantic_llm(source_text: str, frontier_item: dict[str, Any], 
             "metric_or_impact_to_function": "Each quantified metric or impact statement should have a property or function candidate.",
             "action_shape": {
                 "required_fields": ["trigger_event", "target_object_types", "input_parameters", "expected_effects", "guardrails", "evidence_quote"],
-                "optional_fields": ["preconditions"],
+                "optional_fields": ["preconditions", "trigger_condition"],
+                "trigger_condition_shape": {
+                    "edge_type": "the edge type whose presence/absence is being checked",
+                    "direction": "has | lacks",
+                    "target_type": "object/class label at the other end of the edge, if known",
+                    "fill_only_when": "trigger_event reduces to a single edge presence/absence check; leave unset for threshold/count/time-window triggers",
+                },
                 "guardrails_shape": {
                     "is_destructive": "true if the action deletes/overwrites data or an irreversible real-world change",
                     "is_reversible": "true if the action's effects can be undone",
@@ -2047,6 +2056,7 @@ def _run_research_semantic_llm(source_text: str, frontier_item: dict[str, Any], 
                         "label": "action a user or agent could execute",
                         "description": "operational response justified by the source",
                         "trigger_event": "event/state that should prompt this action",
+                        "trigger_condition": {"edge_type": "...", "direction": "has | lacks", "target_type": "..."},
                         "preconditions": ["additional conditions that must still hold for the action to be valid right now"],
                         "target_object_types": ["object/class labels this action operates on"],
                         "input_parameters": ["inputs needed to execute action"],
@@ -2102,6 +2112,7 @@ def _run_research_semantic_llm(source_text: str, frontier_item: dict[str, Any], 
                     "range": "target/range type for link or property when known",
                     "property_of": "owning object/link type for property when known",
                     "trigger_event": "event/state that triggers this action when artifact_type=action",
+                    "trigger_condition": "for action candidates: optional {edge_type, direction: has|lacks, target_type} when trigger_event reduces to a single edge presence/absence check; omit otherwise",
                     "preconditions": ["for action candidates: additional conditions that must still hold for the action to be valid right now, distinct from trigger_event"],
                     "trigger_or_condition": "condition, event, threshold, or lifecycle state that creates this event/action/policy obligation",
                     "event_time": "for event candidates: point event time/date/year when stated, otherwise null",
@@ -2184,6 +2195,7 @@ def _run_research_semantic_llm(source_text: str, frontier_item: dict[str, Any], 
                 "description": "why this ontology concept is needed",
                 "property_of": "owning object/link type for property when known",
                 "trigger_event": "event/state that triggers this action when artifact_type=action",
+                "trigger_condition": "for action candidates: optional {edge_type, direction: has|lacks, target_type} when trigger_event reduces to a single edge presence/absence check; omit otherwise",
                 "preconditions": ["for action candidates: additional conditions that must still hold for the action to be valid right now, distinct from trigger_event"],
                 "trigger_or_condition": "condition, event, threshold, or lifecycle state that creates this event/action obligation",
                 "event_time": "for event candidates: point event time/date/year when stated, otherwise null",
@@ -2656,6 +2668,7 @@ def _research_semantic_proposals(
             if artifact_type == "event" or str(candidate.get("ontology_part") or "").strip().lower() == "event"
             else {}
         )
+        condition = normalize_trigger_condition(candidate.get("trigger_condition")) if artifact_type == "action" else None
         ontology_candidate = _ontology_candidate(
             artifact_type,
             label,
@@ -2676,6 +2689,7 @@ def _research_semantic_proposals(
             range=candidate.get("range"),
             property_of=candidate.get("property_of"),
             trigger_event=candidate.get("trigger_event"),
+            trigger_condition=condition,
             trigger_or_condition=candidate.get("trigger_or_condition"),
             preconditions=candidate.get("preconditions"),
             **event_temporal_fields,
@@ -2714,6 +2728,7 @@ def _research_semantic_proposals(
                     "range": candidate.get("range"),
                     "property_of": candidate.get("property_of"),
                     "trigger_event": candidate.get("trigger_event"),
+                    **({"trigger_condition": condition} if condition else {}),
                     "trigger_or_condition": candidate.get("trigger_or_condition"),
                     "preconditions": candidate.get("preconditions"),
                     **event_temporal_fields,
@@ -4392,6 +4407,7 @@ class IterativeGraphEnrichmentAgent:
                 "range": payload.get("range"),
                 "property_of": payload.get("property_of"),
                 "trigger_event": payload.get("trigger_event"),
+                "trigger_condition": payload.get("trigger_condition"),
                 "trigger_or_condition": payload.get("trigger_or_condition"),
                 "preconditions": payload.get("preconditions"),
                 "target_object_types": payload.get("target_object_types"),

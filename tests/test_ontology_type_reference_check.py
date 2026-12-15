@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.orm import sessionmaker
 
+from aletheia.interfaces.api.helpers import _compact_candidate_payload
 from aletheia.interfaces.api.server import InstanceRepository, _ontology_type_reference_check
 from aletheia.ontology import registry as ontology_registry
 from aletheia.ontology.store import ensure_artifact_schema
@@ -13,6 +14,12 @@ from aletheia.core.tenant_registry import TenantConfig, TenantRegistry
 
 
 class OntologyTypeReferenceCheckPureFunctionTest(unittest.TestCase):
+    def test_compact_payload_preserves_optional_trigger_condition(self):
+        legacy = {"trigger_event": "A pull request was merged"}
+        self.assertEqual(_compact_candidate_payload(legacy), legacy)
+        action = {**legacy, "trigger_condition": {"edge_type": "CLOSES", "direction": "lacks", "target_type": "Issue"}}
+        self.assertEqual(_compact_candidate_payload(action), action)
+
     def test_returns_none_when_no_relevant_fields(self):
         self.assertIsNone(_ontology_type_reference_check({"label": "Close Waterway"}, {"waterway"}))
 

@@ -88,6 +88,7 @@ ACTIONS: list[dict] = [
         "description": "Contributor routing: suggest an assignee for a newly-labeled issue based on who has authored commits/PRs under the same label.",
         "applies_to": ["Issue", "User", "Label"],
         "trigger_event": "An Issue has state=open, has >=1 Label, and has no ASSIGNED_TO edge after a review window.",
+        "trigger_condition": {"edge_type": "ASSIGNED_TO", "direction": "lacks", "target_type": "User"},
         "preconditions": ["issue has no existing ASSIGNED_TO edge"],
         "input_parameters": ["issue_number", "label_names"],
         "expected_effects": [
@@ -109,6 +110,7 @@ ACTIONS: list[dict] = [
         "description": "Traceability gap: a merged pull request has no CLOSES edge to any issue -- request a linked issue or documented rationale.",
         "applies_to": ["PullRequest", "Issue"],
         "trigger_event": "A PullRequest has merged_at set but zero CLOSES edges to any Issue.",
+        "trigger_condition": {"edge_type": "CLOSES", "direction": "lacks", "target_type": "Issue"},
         "preconditions": ["pull request is already merged"],
         "input_parameters": ["pr_number"],
         "expected_effects": [
@@ -130,6 +132,7 @@ ACTIONS: list[dict] = [
         "description": "Governance gap: a pull request was merged with zero REVIEW_REQUESTED edges -- no review was ever formally requested before merge. Surface the pattern for retroactive audit and to decide whether review-before-merge should be required for the paths this PR touched.",
         "applies_to": ["PullRequest"],
         "trigger_event": "A PullRequest has merged_at set and zero REVIEW_REQUESTED edges.",
+        "trigger_condition": {"edge_type": "REVIEW_REQUESTED", "direction": "lacks", "target_type": "User"},
         "preconditions": ["pull request is already merged"],
         "input_parameters": ["pr_number", "touched_file_paths"],
         "expected_effects": [
@@ -151,6 +154,7 @@ ACTIONS: list[dict] = [
         "description": "Traceability gap, issue side: an issue was closed with no CLOSES edge from any pull request -- there is no recorded code fix explaining the resolution. Complements RequestIssueLinkForOrphanedPullRequest (the PR-side version of the same traceability concern).",
         "applies_to": ["Issue"],
         "trigger_event": "An Issue has state=closed and zero incoming CLOSES edges from any PullRequest.",
+        "trigger_condition": {"edge_type": "CLOSES", "direction": "lacks", "target_type": "PullRequest"},
         "preconditions": ["issue is already closed"],
         "input_parameters": ["issue_number"],
         "expected_effects": [
@@ -235,6 +239,7 @@ def register_actions(session, tenant_id: str) -> None:
             description=action["description"],
             applies_to=action["applies_to"],
             trigger_event=action["trigger_event"],
+            trigger_condition=action.get("trigger_condition"),
             preconditions=action.get("preconditions", []),
             input_parameters=action["input_parameters"],
             expected_effects=action["expected_effects"],
