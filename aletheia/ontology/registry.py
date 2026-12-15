@@ -69,6 +69,26 @@ def _normalize_guardrails(guardrails: dict[str, Any] | list[str] | None) -> dict
     return {"is_destructive": False, "is_reversible": True, "requires_human_approval": False, "notes": notes}
 
 
+def normalize_trigger_condition(value: object) -> dict[str, str | None] | None:
+    """Read an optional edge-presence hint attached to a free-text action trigger."""
+    if not isinstance(value, dict):
+        return None
+    edge_type = value.get("edge_type")
+    direction = value.get("direction")
+    target_type = value.get("target_type")
+    if not isinstance(edge_type, str) or not edge_type.strip():
+        return None
+    if not isinstance(direction, str) or direction.strip().lower() not in {"has", "lacks"}:
+        return None
+    if target_type is not None and not isinstance(target_type, str):
+        return None
+    return {
+        "edge_type": edge_type.strip(),
+        "direction": direction.strip().lower(),
+        "target_type": (target_type or "").strip() or None,
+    }
+
+
 def propose_node_type(
     session,
     *,
@@ -165,6 +185,7 @@ def propose_action(
     name: str,
     applies_to: list[str],
     trigger_event: str,
+    trigger_condition: dict[str, Any] | None = None,
     preconditions: list[str] | None = None,
     input_parameters: list[str] | None = None,
     expected_effects: list[str] | None = None,
@@ -203,11 +224,17 @@ def propose_action(
     -- structured risk flags analogous to MCP tool annotations
     (destructiveHint/idempotentHint) and Foundry's action validation
     functions, rather than free text a caller would have to re-parse to
-    decide whether human approval is required."""
+    decide whether human approval is required. ``trigger_condition`` is an
+    optional structured core of ``trigger_event`` -- see
+    ``normalize_trigger_condition`` -- filled only when the trigger
+    reduces to a single edge-presence/absence check; left ``None``
+    otherwise, with ``trigger_event``'s free text remaining the source of
+    truth regardless."""
     payload = {
         "name": name,
         "applies_to": list(applies_to or []),
         "trigger_event": trigger_event,
+        "trigger_condition": normalize_trigger_condition(trigger_condition),
         "preconditions": list(preconditions or []),
         "input_parameters": list(input_parameters or []),
         "expected_effects": list(expected_effects or []),
