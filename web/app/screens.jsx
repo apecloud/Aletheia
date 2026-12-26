@@ -14,21 +14,41 @@ function textXS(value, language) {
   return typeof displayCountryCodesUI === "function" ? displayCountryCodesUI(value, language) : value;
 }
 
-function GitHubConditionPreview({ tenantId, subjectType, relation, language }) {
+const githubPreviewSpecs = {
+  "action:requestissuelinkfororphanedpullrequest": ["PullRequest", "CLOSES"],
+  "action:flagundocumentedissueclosure": ["Issue", "CLOSES"],
+  "action:suggestassigneeforissue": ["Issue", "ASSIGNED_TO"],
+  "action:flagmergewithoutreviewgovernancerisk": ["PullRequest", "REVIEW_REQUESTED"],
+};
+
+function snapshotHref(tenant, artifact, number, language) {
+  const params = new URLSearchParams({ screen: "ontology", tenant, artifact, lang: language });
+  if (number) params.set("snapshot_number", number);
+  return "/?" + params.toString();
+}
+
+function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, onSelect }) {
   const t = (en, zh) => tXS(language, en, zh);
-  const [number, setNumber] = useStateXS("");
   const list = useApiData("githubConditionPreview", [tenantId, subjectType, relation]);
   const preview = useApiData("githubConditionPreview", [tenantId, subjectType, relation, number], { enabled: !!number });
   const result = preview.data?.number === Number(number) && !preview.error ? preview.data : null;
   const isAssignment = relation === "ASSIGNED_TO";
   const isClosing = relation === "CLOSES";
+  const reverseType = subjectType === "PullRequest" ? "Issue" : "PullRequest";
+  const reverseArtifact = Object.keys(githubPreviewSpecs).find(key =>
+    githubPreviewSpecs[key][0] === reverseType && githubPreviewSpecs[key][1] === "CLOSES"
+  );
+  const reverseList = useApiData("githubConditionPreview", [tenantId, reverseType, "CLOSES"], {
+    enabled: isClosing && subjectType === "PullRequest" && !!result?.evidence.length,
+  });
+  const capturedIssues = new Set((reverseList.data?.objects || []).map(object => object.number));
   const stateLabel = subjectType === "PullRequest" ? t("PR merged", "PR 已合并")
     : isAssignment ? t("Issue open", "Issue 开放中") : t("Issue closed", "Issue 已关闭");
   const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
   return (
     <Panel title={relation + " " + t("condition preview", "条件试算")} style={{ marginBottom: 16 }}>
       <label>{t("Snapshot object", "快照对象")}
-        <select className="input" value={number} onChange={event => setNumber(event.target.value)}>
+        <select className="input" value={number} onChange={event => onSelect(event.target.value)}>
           <option value="">{t("Select", "请选择")} {subjectType}</option>
           {(list.data?.objects || []).map(obj => <option key={obj.number} value={obj.number}>#{obj.number} · {obj.title}</option>)}
         </select>
@@ -59,6 +79,12 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language }) {
               <a href={"https://github.com/apecloud/kubeblocks/pull/" + edge.pull_request}>PR #{edge.pull_request}</a>
               {" → CLOSES → "}
               <a href={"https://github.com/apecloud/kubeblocks/issues/" + edge.issue}>Issue #{edge.issue}</a>
+              {" "}{(subjectType === "Issue" || capturedIssues.has(edge.issue)) && (
+                <a className="btn xs" href={snapshotHref(tenantId, reverseArtifact,
+                    subjectType === "Issue" ? edge.pull_request : edge.issue, language)}>
+                  {subjectType === "Issue" ? t("Inspect PR", "核对 PR") : t("Inspect issue", "核对 Issue")}
+                </a>
+              )}
             </div>
           )) : result.evidence.map(({ user }) => (
             <div key={user}>
@@ -172,12 +198,23 @@ function Ontology({ data, tenant, language }) {
   const evidence = (selected && selected.evidence) || [];
   const audit = (selected && selected.audit) || [];
   const canonicalKey = selected && (selected.canonical_key || selected.id);
-  const previewSpec = {
-    "action:requestissuelinkfororphanedpullrequest": ["PullRequest", "CLOSES"],
-    "action:flagundocumentedissueclosure": ["Issue", "CLOSES"],
-    "action:suggestassigneeforissue": ["Issue", "ASSIGNED_TO"],
-    "action:flagmergewithoutreviewgovernancerisk": ["PullRequest", "REVIEW_REQUESTED"],
-  }[canonicalKey];
+  const [snapshot, setSnapshot] = useStateXS(() => {
+    const params = new URLSearchParams(location.search);
+    const number = params.get("snapshot_number") || "";
+    return { tenant: params.get("tenant"), artifact: params.get("artifact"),
+      number: /^[1-9][0-9]*$/.test(number) ? number : "" };
+  });
+  const snapshotNumber = snapshot.tenant === tenantId && snapshot.artifact === canonicalKey ? snapshot.number : "";
+  function selectCatalogArtifact(key) {
+    setSelectedId(key);
+    setSnapshot({ tenant: tenantId, artifact: key, number: "" });
+    history.replaceState(null, "", snapshotHref(tenantId, key, "", language));
+  }
+  function selectSnapshot(number) {
+    setSnapshot({ tenant: tenantId, artifact: canonicalKey, number });
+    history.replaceState(null, "", snapshotHref(tenantId, canonicalKey, number, language));
+  }
+  const previewSpec = githubPreviewSpecs[canonicalKey];
   const graphTypeForSelected = canonicalKey ? graphTypeByArtifact[canonicalKey] : null;
 
   const stats = {
@@ -244,6 +281,7 @@ function Ontology({ data, tenant, language }) {
       if (ontologyTab === "discovered") {
         url.searchParams.set("ontology_tab", "discovered");
         url.searchParams.delete("artifact");
+        url.searchParams.delete("snapshot_number");
         if (selectedCandidateKey) url.searchParams.set("ontology_candidate", selectedCandidateKey);
         else url.searchParams.delete("ontology_candidate");
       } else {
@@ -253,10 +291,6 @@ function Ontology({ data, tenant, language }) {
       history.replaceState(null, "", url.toString());
     } catch {}
   }, [tenantId, ontologyTab, selectedCandidateKey]);
-
-  function ontologyHref(key) {
-    return `/?screen=ontology&tenant=${encodeURIComponent(tenantId)}&artifact=${encodeURIComponent(key || "")}`;
-  }
 
   function reasoningHref(key) {
     const qs = new URLSearchParams({ screen: "reasoning", tenant: tenantId });
@@ -437,7 +471,7 @@ function Ontology({ data, tenant, language }) {
                 return (
                 <div key={aid}
                      className={"artifact-row " + a.status + (aid === selectedId ? " selected" : "")}
-                     onClick={() => { setSelectedId(aid); setDetailMode("source"); }}>
+                     onClick={() => { selectCatalogArtifact(aid); setDetailMode("source"); }}>
                   <div className="ar-bar" />
                   <div className="ar-main">
                     <div className="ar-top">
@@ -519,14 +553,14 @@ function Ontology({ data, tenant, language }) {
                   <div className={"tab" + (detailMode === "governance" ? " active" : "")} onClick={() => setDetailMode("governance")}>{tXS(language, "Governance & Impact", "治理与影响")}</div>
                 </div>
                 <div className="spacer" />
-                <a className="tool" href={ontologyHref(canonicalKey)}>{tXS(language, "Permalink", "固定链接")}</a>
+                <a className="tool" href={snapshotHref(tenantId, canonicalKey, snapshotNumber, language)}>{tXS(language, "Permalink", "固定链接")}</a>
               </div>
 
               <div style={{ flex: 1, overflow: "auto", padding: "var(--pad-4) var(--pad-5)" }}>
                 {detailMode === "source" && (
                   <>
                     {tenantId === "kubeblocks-github-v1" && previewSpec && !isMock && (
-                      <GitHubConditionPreview key={canonicalKey} tenantId={tenantId} subjectType={previewSpec[0]} relation={previewSpec[1]} language={language} />
+                      <GitHubConditionPreview number={snapshotNumber} onSelect={selectSnapshot} key={tenantId + canonicalKey} tenantId={tenantId} subjectType={previewSpec[0]} relation={previewSpec[1]} language={language} />
                     )}
                     <Panel eyebrow={tXS(language, "Canonical schema", "正式 schema")} title={tXS(language, "Definition payload", "定义 payload")} count={`v${selected.version}`} style={{ marginBottom: 16 }}>
                       <JsonView data={selected.payload || {}} />
@@ -547,7 +581,7 @@ function Ontology({ data, tenant, language }) {
                       </Panel>
                     )}
                     <Panel eyebrow={tXS(language, "Schema map", "Schema 图")} title={tXS(language, "Tenant ontology structure", "租户本体结构")}>
-                      <SchemaDiagram artifacts={artifacts} selectedKey={canonicalKey} onSelect={setSelectedId} />
+                      <SchemaDiagram artifacts={artifacts} selectedKey={canonicalKey} onSelect={selectCatalogArtifact} />
                     </Panel>
                   </>
                 )}

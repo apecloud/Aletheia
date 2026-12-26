@@ -40,6 +40,7 @@ function initialAppLanguage() {
 
 function sanitizeAppUrlForScreen(url, screen) {
   if (!url || !url.searchParams) return url;
+  if (screen !== "ontology") url.searchParams.delete("snapshot_number");
   if (screen === "graph") {
     [
       "artifact",
@@ -159,6 +160,7 @@ function App() {
     try {
       const url = new URL(location.href);
       url.searchParams.set("tenant", next);
+      url.searchParams.delete("snapshot_number");
       url.searchParams.set("screen", screen);
       url.searchParams.delete("task");
       url.searchParams.delete("ontology_basis");
