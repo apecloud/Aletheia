@@ -59,6 +59,7 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
     enabled: isClosing && subjectType === "PullRequest" && !!result?.evidence.length,
   });
   const capturedIssues = new Set((reverseList.data?.objects || []).map(object => object.number));
+  const changed = objects.filter(obj => obj.when_present_status && obj.trigger_status !== obj.when_present_status);
   const stateLabel = subjectType === "PullRequest" ? t("PR merged", "PR 已合并")
     : isAssignment ? t("Issue open", "Issue 开放中") : t("Issue closed", "Issue 已关闭");
   const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
@@ -66,6 +67,8 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const checkNames = {
     state_check: stateLabel,
     missing_in_snapshot: t("No matching edge in snapshot", "快照中缺少对应关系") + " · " + relation,
+    present_in_snapshot: t("Matching edge in snapshot", "快照中存在对应关系") + " · " + relation,
+    present_before_merge: t("Review requested before merge", "合并前已请求评审"),
     missing_before_merge: t("No review request before merge", "合并前未请求评审"),
     has_label: t("At least one label", "至少一个标签"),
     review_window_elapsed: t("Review window elapsed", "已过审核时间窗口"),
@@ -97,6 +100,30 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
           {visible.map(obj => <option key={obj.number} value={obj.number}>#{obj.number} · {obj.title}</option>)}
         </select>
       </label>
+      {list.data && !list.error && !list.loading && (
+        <details style={{ marginBlock: 10 }}>
+          <summary>{t("Compare relation requirement: absent → present", "试算关系条件：缺少 → 存在")} · {relation}</summary>
+          <p>{t("Changed verdicts", "判定发生变化的对象")} · {changed.length} / {objects.length}</p>
+          {relation === "REVIEW_REQUESTED" && <p>{t("The snapshot contains no request timestamps for either rule.", "两条规则都需要核对请求时间，快照未采集该时间。")}</p>}
+          {changed.length > 0 && (
+            <label>{t("Inspect a changed object", "核对变化对象")}
+              <select className="input" value={changed.some(obj => String(obj.number) === number) ? number : ""}
+                      onChange={event => { setQuery(""); setEvidenceFilter(""); onSelect(event.target.value); }}>
+                <option value="">{t("Select", "请选择")} {subjectType}</option>
+                {changed.map(obj => <option key={obj.number} value={obj.number}>
+                  #{obj.number} · {labels[obj.trigger_status]} → {labels[obj.when_present_status]} · {obj.title}
+                </option>)}
+              </select>
+            </label>
+          )}
+          {result?.when_present_status && (
+            <div aria-live="polite">
+              <p><strong>#{result.number} · {labels[result.trigger_status]} → {labels[result.when_present_status]}</strong></p>
+              <p>{t("Proposed rule", "试算规则")} · {reasonHeadings[result.when_present_status]} · {result.when_present_deciding_checks.map(key => checkNames[key]).join(t(", ", "、"))}</p>
+            </div>
+          )}
+        </details>
+      )}
       {(list.loading || (number && preview.loading)) && <p role="status">{t("Loading…", "加载中…")}</p>}
       {(list.error || (number && preview.error)) && <p role="alert">{(list.error || preview.error).message}</p>}
       {result && (
