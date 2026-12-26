@@ -32,6 +32,7 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const list = useApiData("githubConditionPreview", [tenantId, subjectType, relation]);
   const [query, setQuery] = useStateXS("");
   const [evidenceFilter, setEvidenceFilter] = useStateXS("");
+  const [impactGroup, setImpactGroup] = useStateXS("changed");
   const objects = list.data?.objects || [];
   function matches(obj, search, evidence) {
     const term = search.trim().toLowerCase();
@@ -63,6 +64,32 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const stateLabel = subjectType === "PullRequest" ? t("PR merged", "PR 已合并")
     : isAssignment ? t("Issue open", "Issue 开放中") : t("Issue closed", "Issue 已关闭");
   const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
+  const impactGroups = [{ key: "changed", label: t("All changes", "全部变化"), rows: changed }];
+  for (const before of Object.keys(labels)) {
+    for (const after of Object.keys(labels)) {
+      if (before === after && after !== "unknown") continue;
+      const rows = objects.filter(obj => obj.trigger_status === before && obj.when_present_status === after);
+      if (rows.length) {
+        const label = before === after ? t("Still needs evidence", "仍需补证") : labels[before] + " → " + labels[after];
+        impactGroups.push({ key: before + "-" + after, label, rows });
+      }
+    }
+  }
+  const impactRows = (impactGroups.find(group => group.key === impactGroup) || impactGroups[0]).rows;
+  function inspectImpact(nextNumber) {
+    const row = objects.find(obj => String(obj.number) === nextNumber);
+    if (row && !matches(row, query, evidenceFilter)) {
+      setQuery("");
+      setEvidenceFilter("");
+    }
+    onSelect(nextNumber);
+  }
+  function selectImpactGroup(group) {
+    setImpactGroup(group.key);
+    if (!group.rows.some(obj => String(obj.number) === number)) {
+      inspectImpact(String(group.rows[0].number));
+    }
+  }
   const reasonHeadings = { met: t("Satisfied checks", "已满足的条件"), unmet: t("Failed checks", "未满足的条件"), unknown: t("Missing evidence for", "尚需补证的条件") };
   const checkNames = {
     state_check: stateLabel,
@@ -95,7 +122,7 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
         </select>
       </div>
       <label>{t("Snapshot object", "快照对象")} {list.data && <span className="ct">{visible.length} / {objects.length}</span>}
-        <select className="input" value={number} onChange={event => onSelect(event.target.value)}>
+        <select className="input" value={number} onChange={event => { setImpactGroup("changed"); onSelect(event.target.value); }}>
           <option value="">{list.data && !visible.length ? t("No matching objects", "没有匹配对象") : t("Select", "请选择") + " " + subjectType}</option>
           {visible.map(obj => <option key={obj.number} value={obj.number}>#{obj.number} · {obj.title}</option>)}
         </select>
@@ -105,12 +132,24 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
           <summary>{t("Compare relation requirement: absent → present", "试算关系条件：缺少 → 存在")} · {relation}</summary>
           <p>{t("Changed verdicts", "判定发生变化的对象")} · {changed.length} / {objects.length}</p>
           {relation === "REVIEW_REQUESTED" && <p>{t("The snapshot contains no request timestamps for either rule.", "两条规则都需要核对请求时间，快照未采集该时间。")}</p>}
-          {changed.length > 0 && (
-            <label>{t("Inspect a changed object", "核对变化对象")}
-              <select className="input" value={changed.some(obj => String(obj.number) === number) ? number : ""}
-                      onChange={event => { setQuery(""); setEvidenceFilter(""); onSelect(event.target.value); }}>
+          {impactGroups.length > 1 && (
+            <div role="group" aria-label={t("Filter by verdict transition", "按判定变化筛选")}
+                 style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+              {impactGroups.map(group => (
+                <button key={group.key} type="button" className={"btn sm" + (impactGroup === group.key ? " primary" : "")}
+                        aria-pressed={impactGroup === group.key} disabled={!group.rows.length}
+                        onClick={() => selectImpactGroup(group)}>
+                  {group.label} · {group.rows.length}
+                </button>
+              ))}
+            </div>
+          )}
+          {impactRows.length > 0 && (
+            <label>{impactGroup === "unknown-unknown" ? t("Inspect an object needing evidence", "核对待补证对象") : t("Inspect a changed object", "核对变化对象")}
+              <select className="input" value={impactRows.some(obj => String(obj.number) === number) ? number : ""}
+                      onChange={event => inspectImpact(event.target.value)}>
                 <option value="">{t("Select", "请选择")} {subjectType}</option>
-                {changed.map(obj => <option key={obj.number} value={obj.number}>
+                {impactRows.map(obj => <option key={obj.number} value={obj.number}>
                   #{obj.number} · {labels[obj.trigger_status]} → {labels[obj.when_present_status]} · {obj.title}
                 </option>)}
               </select>
