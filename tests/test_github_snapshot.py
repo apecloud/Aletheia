@@ -86,3 +86,22 @@ class GitHubClosesPreviewTest(unittest.TestCase):
         self.assertEqual(empty["missing_in_history"], "unknown")
         with self.assertRaises(ValueError):
             snapshot_preview("REVIEW_REQUESTED", "Issue", 1, self.directory)
+
+    def test_list_filter_agrees_with_detail_for_partial_and_missing_evidence(self):
+        self.prs[0]["closes_issue_numbers"] = [3, None]
+        self.prs[0]["requested_reviewers"] = [{"login": "lin"}, {}]
+        self.prs[1]["requested_reviewers"] = []
+        self.prs.append({"number": 5})
+        self.write_prs()
+        for relation, subject, expected in (
+            ("CLOSES", "PullRequest", {1: "unmet", 2: "met", 5: "unknown"}),
+            ("CLOSES", "Issue", {3: "unmet", 4: "unknown"}),
+            ("REVIEW_REQUESTED", "PullRequest", {1: "unmet", 2: "met", 5: "unknown"}),
+            ("ASSIGNED_TO", "Issue", {3: "unknown", 4: "unknown"}),
+        ):
+            with self.subTest(relation=relation, subject=subject):
+                rows = snapshot_preview(relation, subject, directory=self.directory)["objects"]
+                self.assertEqual({r["number"]: r["missing_in_snapshot"] for r in rows}, expected)
+                for row in rows:
+                    detail = snapshot_preview(relation, subject, row["number"], self.directory)
+                    self.assertEqual(row["missing_in_snapshot"], detail["missing_in_snapshot"])
