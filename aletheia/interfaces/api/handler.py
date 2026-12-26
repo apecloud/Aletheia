@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from sqlalchemy import bindparam, create_engine, text
 from aletheia.core.tenant_registry import TenantRegistry
+from aletheia.ontology.github_snapshot import RELATIONS, snapshot_preview
 from aletheia.interfaces.api.helpers import DB_URL, SOURCE_DB_URL, STATIC_ROOT
 from aletheia.interfaces.api.http_server import LocalThreadingHTTPServer
 from aletheia.interfaces.api.repositories.review import ReviewRepository
@@ -51,6 +52,36 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
             filters = {key: values[0] for key, values in parse_qs(parsed.query).items() if values and values[0]}
             filters.pop("tenant", None)
             self._send_json(self.repository.list_artifacts(tenant, filters))
+            return
+        if parsed.path in ("/api/ontology/github-closes-preview", "/api/ontology/github-condition-preview"):
+            if tenant.tenant_id != "kubeblocks-github-v1":
+                self._send_error(HTTPStatus.NOT_FOUND, "No GitHub snapshot for this tenant.")
+                return
+            query = parse_qs(parsed.query)
+            relation = "CLOSES" if parsed.path.endswith("/github-closes-preview") else query.get("relation", [""])[0]
+            if relation not in RELATIONS:
+                self._send_error(HTTPStatus.BAD_REQUEST, "Unsupported snapshot relation.")
+                return
+            source, target = RELATIONS[relation]
+            edge = self.repository.get_artifact(tenant, f"link:{relation.lower()}") or {}
+            definition = edge.get("payload") or {}
+            if (edge.get("status") != "approved" or source not in (definition.get("domain") or [])
+                    or target not in (definition.get("range") or [])):
+                self._send_error(HTTPStatus.CONFLICT, f"An approved {source} → {relation} → {target} definition is required.")
+                return
+            try:
+                number = int(query["number"][0]) if "number" in query else None
+                result = snapshot_preview(relation, query.get("type", [""])[0], number)
+            except (OSError, json.JSONDecodeError):
+                self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "GitHub snapshot unavailable.")
+                return
+            except ValueError as exc:
+                self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            except LookupError as exc:
+                self._send_error(HTTPStatus.NOT_FOUND, str(exc))
+                return
+            self._send_json(result)
             return
         if parsed.path == "/api/ontology/catalog":
             filters = {key: values[0] for key, values in parse_qs(parsed.query).items() if values and values[0]}

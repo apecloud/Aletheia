@@ -14,6 +14,64 @@ function textXS(value, language) {
   return typeof displayCountryCodesUI === "function" ? displayCountryCodesUI(value, language) : value;
 }
 
+function GitHubConditionPreview({ tenantId, subjectType, relation, language }) {
+  const t = (en, zh) => tXS(language, en, zh);
+  const [number, setNumber] = useStateXS("");
+  const list = useApiData("githubConditionPreview", [tenantId, subjectType, relation]);
+  const preview = useApiData("githubConditionPreview", [tenantId, subjectType, relation, number], { enabled: !!number });
+  const result = preview.data?.number === Number(number) && !preview.error ? preview.data : null;
+  const isAssignment = relation === "ASSIGNED_TO";
+  const isClosing = relation === "CLOSES";
+  const stateLabel = subjectType === "PullRequest" ? t("PR merged", "PR 已合并")
+    : isAssignment ? t("Issue open", "Issue 开放中") : t("Issue closed", "Issue 已关闭");
+  const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
+  return (
+    <Panel title={relation + " " + t("condition preview", "条件试算")} style={{ marginBottom: 16 }}>
+      <label>{t("Snapshot object", "快照对象")}
+        <select className="input" value={number} onChange={event => setNumber(event.target.value)}>
+          <option value="">{t("Select", "请选择")} {subjectType}</option>
+          {(list.data?.objects || []).map(obj => <option key={obj.number} value={obj.number}>#{obj.number} · {obj.title}</option>)}
+        </select>
+      </label>
+      {(list.loading || (number && preview.loading)) && <p role="status">{t("Loading…", "加载中…")}</p>}
+      {(list.error || (number && preview.error)) && <p role="alert">{(list.error || preview.error).message}</p>}
+      {result && (
+        <>
+          <p>{isClosing ? t("Source: PR titles and bodies in the KubeBlocks GitHub snapshot.", "来源为 KubeBlocks GitHub 快照中的 PR 标题和正文。") : t("Snapshot field", "快照字段") + " " + result.source_field}
+            {" "}{t("Records checked", "已检查记录数")} {result.checked_records}</p>
+          <dl className="kv">
+            <dt>{stateLabel}</dt>
+            <dd>{labels[result.state_check]} · {result.state_field} = {result.state_value ?? "—"}</dd>
+            <dt>{result.edge_direction === "outgoing" ? t("No outgoing edge in snapshot", "快照中缺少出边") : t("No incoming edge in snapshot", "快照中缺少入边")} · {relation}</dt>
+            <dd>{labels[result.missing_in_snapshot]}</dd>
+            <dt>{t("No historical link", "历史上缺少关联")}</dt><dd>{labels[result.missing_in_history]}</dd>
+            {isAssignment && <>
+              <dt>{t("At least one label", "至少一个标签")}</dt><dd>{labels[result.has_label]} {result.labels.join(", ")}</dd>
+              <dt>{t("Review window elapsed", "已过审核时间窗口")}</dt><dd>{labels[result.review_window_elapsed]}</dd>
+            </>}
+            {relation === "REVIEW_REQUESTED" && <>
+              <dt>{t("No request before merge", "合并前未请求评审")}</dt>
+              <dd>{labels[result.missing_before_merge]} · {t("Request times are unavailable", "快照没有请求时间")}</dd>
+            </>}
+          </dl>
+          {isClosing ? result.evidence.map(edge => (
+            <div key={edge.pull_request + "-" + edge.issue}>
+              <a href={"https://github.com/apecloud/kubeblocks/pull/" + edge.pull_request}>PR #{edge.pull_request}</a>
+              {" → CLOSES → "}
+              <a href={"https://github.com/apecloud/kubeblocks/issues/" + edge.issue}>Issue #{edge.issue}</a>
+            </div>
+          )) : result.evidence.map(({ user }) => (
+            <div key={user}>
+              <a href={"https://github.com/apecloud/kubeblocks/" + (subjectType === "Issue" ? "issues/" : "pull/") + result.number}>{subjectType} #{result.number}</a>
+              {" → " + relation + " → "}<a href={"https://github.com/" + encodeURIComponent(user)}>@{user}</a>
+            </div>
+          ))}
+        </>
+      )}
+    </Panel>
+  );
+}
+
 /* ---------------- ONTOLOGY ---------------- */
 function Ontology({ data, tenant, language }) {
   const initialOntologyTab = (() => {
@@ -114,6 +172,12 @@ function Ontology({ data, tenant, language }) {
   const evidence = (selected && selected.evidence) || [];
   const audit = (selected && selected.audit) || [];
   const canonicalKey = selected && (selected.canonical_key || selected.id);
+  const previewSpec = {
+    "action:requestissuelinkfororphanedpullrequest": ["PullRequest", "CLOSES"],
+    "action:flagundocumentedissueclosure": ["Issue", "CLOSES"],
+    "action:suggestassigneeforissue": ["Issue", "ASSIGNED_TO"],
+    "action:flagmergewithoutreviewgovernancerisk": ["PullRequest", "REVIEW_REQUESTED"],
+  }[canonicalKey];
   const graphTypeForSelected = canonicalKey ? graphTypeByArtifact[canonicalKey] : null;
 
   const stats = {
@@ -461,6 +525,9 @@ function Ontology({ data, tenant, language }) {
               <div style={{ flex: 1, overflow: "auto", padding: "var(--pad-4) var(--pad-5)" }}>
                 {detailMode === "source" && (
                   <>
+                    {tenantId === "kubeblocks-github-v1" && previewSpec && !isMock && (
+                      <GitHubConditionPreview key={canonicalKey} tenantId={tenantId} subjectType={previewSpec[0]} relation={previewSpec[1]} language={language} />
+                    )}
                     <Panel eyebrow={tXS(language, "Canonical schema", "正式 schema")} title={tXS(language, "Definition payload", "定义 payload")} count={`v${selected.version}`} style={{ marginBottom: 16 }}>
                       <JsonView data={selected.payload || {}} />
                     </Panel>
