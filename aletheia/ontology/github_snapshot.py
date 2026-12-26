@@ -73,18 +73,32 @@ def _trigger_checks(subject, relation, is_pr, missing):
         checks["has_label"] = "met" if labels else "unmet" if complete else "unknown"
         checks["review_window_elapsed"] = "unknown"
 
-    # All required conditions must hold. A known counterexample is decisive
-    # even if other conditions cannot be evaluated from this snapshot.
-    verdict = "met"
-    for status in ("unmet", "unknown"):
-        if status in checks.values():
-            verdict = status
-            break
+    verdict, deciding = _verdict(checks)
+    # Swap only the relation predicate. Object state, labels and timing come
+    # from the same record for both evaluations. Negating unknown stays unknown.
+    absent_key, present_key = (
+        ("missing_before_merge", "present_before_merge") if relation == "REVIEW_REQUESTED"
+        else ("missing_in_snapshot", "present_in_snapshot")
+    )
+    alternative = checks.copy()
+    absent = alternative.pop(absent_key)
+    alternative[present_key] = {"met": "unmet", "unmet": "met", "unknown": "unknown"}[absent]
+    proposed, proposed_deciding = _verdict(alternative)
     return {
         **extra, **checks,
         "trigger_status": verdict,
-        "deciding_checks": [key for key, value in checks.items() if value == verdict],
+        "deciding_checks": deciding,
+        "when_present_status": proposed,
+        "when_present_deciding_checks": proposed_deciding,
     }
+
+
+def _verdict(checks):
+    for status in ("unmet", "unknown"):
+        deciding = [key for key, value in checks.items() if value == status]
+        if deciding:
+            return status, deciding
+    return "met", list(checks)
 
 
 def closes_preview(subject_type, number=None, directory=SNAPSHOT_DIR):
@@ -121,6 +135,7 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
             objects.append({
                 "number": row["number"], "title": row.get("title"),
                 "missing_in_snapshot": missing, "trigger_status": checks["trigger_status"],
+                "when_present_status": checks["when_present_status"],
             })
         return {"objects": objects}
     subject = next((row for row in subjects if row["number"] == number), None)

@@ -132,3 +132,32 @@ class GitHubClosesPreviewTest(unittest.TestCase):
                 self.assertEqual(detail["deciding_checks"], reasons)
                 rows = snapshot_preview(relation, kind, directory=self.directory)["objects"]
                 self.assertEqual(next(row for row in rows if row["number"] == number)["trigger_status"], verdict)
+
+    def test_presence_rule_impact_uses_the_same_evidence_and_other_conditions(self):
+        self.prs.extend([
+            {"number": 5, "merged_at": "2026-01-01", "closes_issue_numbers": []},
+            {"number": 6, "merged_at": "2026-01-01"},
+        ])
+        self.write_prs()
+        (self.directory / "issues.json").write_text(json.dumps([
+            {"number": 3, "state": "closed"},
+            {"number": 4, "state": "open", "assignees": [], "labels": [{"name": "bug"}]},
+            {"number": 7, "state": "open", "assignees": [{"login": "lin"}], "labels": [{"name": "bug"}]},
+        ]))
+        for relation, kind, number, before, after, reason in (
+            ("CLOSES", "PullRequest", 1, "unmet", "met", "present_in_snapshot"),
+            ("CLOSES", "PullRequest", 5, "met", "unmet", "present_in_snapshot"),
+            ("CLOSES", "PullRequest", 6, "unknown", "unknown", "present_in_snapshot"),
+            ("CLOSES", "PullRequest", 2, "unmet", "unmet", "state_check"),
+            ("CLOSES", "Issue", 3, "unmet", "met", "present_in_snapshot"),
+            ("ASSIGNED_TO", "Issue", 4, "unknown", "unmet", "present_in_snapshot"),
+            ("ASSIGNED_TO", "Issue", 7, "unmet", "unknown", "review_window_elapsed"),
+            ("REVIEW_REQUESTED", "PullRequest", 5, "unknown", "unknown", "present_before_merge"),
+        ):
+            with self.subTest(relation=relation, kind=kind, number=number):
+                rows = snapshot_preview(relation, kind, directory=self.directory)["objects"]
+                row = next(obj for obj in rows if obj["number"] == number)
+                detail = snapshot_preview(relation, kind, number, self.directory)
+                for obj in (row, detail):
+                    self.assertEqual((obj["trigger_status"], obj["when_present_status"]), (before, after))
+                self.assertIn(reason, detail["when_present_deciding_checks"])
