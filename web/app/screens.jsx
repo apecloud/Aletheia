@@ -35,7 +35,8 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const objects = list.data?.objects || [];
   function matches(obj, search, evidence) {
     const term = search.trim().toLowerCase();
-    return (!evidence || obj.missing_in_snapshot === evidence) &&
+    const matchesFilter = !evidence || obj.missing_in_snapshot === evidence || ("trigger:" + obj.trigger_status) === evidence;
+    return matchesFilter &&
       (!term || ("#" + obj.number).includes(term) || (obj.title || "").toLowerCase().includes(term));
   }
   const visible = objects.filter(obj => matches(obj, query, evidenceFilter));
@@ -61,18 +62,33 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const stateLabel = subjectType === "PullRequest" ? t("PR merged", "PR 已合并")
     : isAssignment ? t("Issue open", "Issue 开放中") : t("Issue closed", "Issue 已关闭");
   const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
+  const reasonHeadings = { met: t("Satisfied checks", "已满足的条件"), unmet: t("Failed checks", "未满足的条件"), unknown: t("Missing evidence for", "尚需补证的条件") };
+  const checkNames = {
+    state_check: stateLabel,
+    missing_in_snapshot: t("No matching edge in snapshot", "快照中缺少对应关系") + " · " + relation,
+    missing_before_merge: t("No review request before merge", "合并前未请求评审"),
+    has_label: t("At least one label", "至少一个标签"),
+    review_window_elapsed: t("Review window elapsed", "已过审核时间窗口"),
+  };
   return (
     <Panel title={relation + " " + t("condition preview", "条件试算")} style={{ marginBottom: 16 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
         <input className="input" type="search" aria-label={t("Search by number or title", "按编号或标题搜索")}
                placeholder={t("Search by number or title", "按编号或标题搜索")}
                value={query} onChange={event => updateFilters(event.target.value, evidenceFilter)} />
-        <select className="input" aria-label={t("Snapshot relation evidence", "快照关系证据")}
+        <select className="input" aria-label={t("Filter by trigger or evidence", "按触发条件或关系证据筛选")}
                 value={evidenceFilter} onChange={event => updateFilters(query, event.target.value)}>
-          <option value="">{t("All evidence", "全部证据")}</option>
-          <option value="unmet">{t("Relation recorded", "已记录关系")}</option>
-          <option value="met">{t("No relation recorded", "快照中未记录关系")}</option>
-          <option value="unknown">{t("Insufficient evidence", "证据不足")}</option>
+          <option value="">{t("All objects", "全部对象")}</option>
+          <optgroup label={t("Snapshot trigger verdict", "快照触发条件判定")}>
+            <option value="trigger:met">{t("Trigger met", "触发条件成立")}</option>
+            <option value="trigger:unmet">{t("Trigger unmet", "触发条件不成立")}</option>
+            <option value="trigger:unknown">{t("Trigger needs evidence", "触发条件待补证")}</option>
+          </optgroup>
+          <optgroup label={t("Snapshot relation evidence", "快照关系证据")}>
+            <option value="unmet">{t("Relation recorded", "已记录关系")}</option>
+            <option value="met">{t("No relation recorded", "快照中未记录关系")}</option>
+            <option value="unknown">{t("Insufficient evidence", "证据不足")}</option>
+          </optgroup>
         </select>
       </div>
       <label>{t("Snapshot object", "快照对象")} {list.data && <span className="ct">{visible.length} / {objects.length}</span>}
@@ -85,6 +101,12 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
       {(list.error || (number && preview.error)) && <p role="alert">{(list.error || preview.error).message}</p>}
       {result && (
         <>
+          {result.trigger_status && (
+            <div aria-live="polite">
+              <strong>{t("Snapshot trigger verdict", "快照触发条件判定")} · {labels[result.trigger_status]}</strong>
+              <div>{reasonHeadings[result.trigger_status]} · {result.deciding_checks.map(key => checkNames[key]).join(t(", ", "、"))}</div>
+            </div>
+          )}
           <p>{isClosing ? t("Source: PR titles and bodies in the KubeBlocks GitHub snapshot.", "来源为 KubeBlocks GitHub 快照中的 PR 标题和正文。") : t("Snapshot field", "快照字段") + " " + result.source_field}
             {" "}{t("Records checked", "已检查记录数")} {result.checked_records}</p>
           <dl className="kv">

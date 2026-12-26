@@ -50,6 +50,43 @@ def _outgoing_targets(row, relation):
     return sorted(set(valid)), len(valid) == len(values)
 
 
+def _trigger_checks(subject, relation, is_pr, missing):
+    state_field = "merged_at" if is_pr else "state"
+    expected_state = "open" if relation == "ASSIGNED_TO" else "closed"
+    state = subject.get(state_field)
+    state_check = "unknown"
+    if is_pr and state_field in subject:
+        if state is None or isinstance(state, str):
+            state_check = "met" if state else "unmet"
+    elif state in ("open", "closed"):
+        state_check = "met" if state == expected_state else "unmet"
+    checks = {"state_check": state_check}
+    extra = {"state_field": state_field, "state_value": state}
+    if relation == "REVIEW_REQUESTED":
+        # The exported list has no request timestamps, including for named reviewers.
+        checks["missing_before_merge"] = "unknown"
+    else:
+        checks["missing_in_snapshot"] = missing
+    if relation == "ASSIGNED_TO":
+        labels, complete = _named_values(subject, "labels", "name")
+        extra["labels"] = labels
+        checks["has_label"] = "met" if labels else "unmet" if complete else "unknown"
+        checks["review_window_elapsed"] = "unknown"
+
+    # All required conditions must hold. A known counterexample is decisive
+    # even if other conditions cannot be evaluated from this snapshot.
+    verdict = "met"
+    for status in ("unmet", "unknown"):
+        if status in checks.values():
+            verdict = status
+            break
+    return {
+        **extra, **checks,
+        "trigger_status": verdict,
+        "deciding_checks": [key for key, value in checks.items() if value == verdict],
+    }
+
+
 def closes_preview(subject_type, number=None, directory=SNAPSHOT_DIR):
     """Evaluate edge absence within the captured PR text extraction only."""
     return snapshot_preview("CLOSES", subject_type, number, directory)
@@ -77,43 +114,32 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
         return _outgoing_targets(row, relation)
 
     if number is None:
-        return {"objects": [
-            {"number": row["number"], "title": row.get("title"),
-             "missing_in_snapshot": _absence(*evidence_for(row))}
-            for row in subjects
-        ]}
+        objects = []
+        for row in subjects:
+            missing = _absence(*evidence_for(row))
+            checks = _trigger_checks(row, relation, is_pr, missing)
+            objects.append({
+                "number": row["number"], "title": row.get("title"),
+                "missing_in_snapshot": missing, "trigger_status": checks["trigger_status"],
+            })
+        return {"objects": objects}
     subject = next((row for row in subjects if row["number"] == number), None)
     if subject is None:
         raise LookupError("Object is outside the captured snapshot.")
 
     neighbors, readable = evidence_for(subject)
-    state_field = "merged_at" if is_pr else "state"
-    expected_state = "open" if relation == "ASSIGNED_TO" else "closed"
-    state = subject.get(state_field)
-    state_check = "unknown"
-    if is_pr and state_field in subject:
-        if state is None or isinstance(state, str):
-            state_check = "met" if state else "unmet"
-    elif state in ("open", "closed"):
-        state_check = "met" if state == expected_state else "unmet"
+    missing = _absence(neighbors, readable)
     result = {
         "subject_type": subject_type, "number": number, "relation": relation,
-        "state_field": state_field, "state_value": state, "state_check": state_check,
+        **_trigger_checks(subject, relation, is_pr, missing),
         "edge_direction": "incoming" if incoming else "outgoing",
-        "missing_in_snapshot": _absence(neighbors, readable),
+        "missing_in_snapshot": missing,
         "missing_in_history": "unmet" if neighbors else "unknown",
         "checked_records": len(prs) if incoming else 1,
     }
     if relation != "CLOSES":
         field = "assignees" if relation == "ASSIGNED_TO" else "requested_reviewers"
         result.update(source_field=field, evidence=[{"user": login} for login in neighbors])
-        if relation == "ASSIGNED_TO":
-            labels, complete = _named_values(subject, "labels", "name")
-            result["labels"] = labels
-            result["has_label"] = "met" if labels else "unmet" if complete else "unknown"
-            result["review_window_elapsed"] = "unknown"
-        else:
-            result["missing_before_merge"] = "unknown"
         return result
 
     result["checked_prs"] = result["checked_records"]

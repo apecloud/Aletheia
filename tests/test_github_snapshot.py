@@ -105,3 +105,30 @@ class GitHubClosesPreviewTest(unittest.TestCase):
                 for row in rows:
                     detail = snapshot_preview(relation, subject, row["number"], self.directory)
                     self.assertEqual(row["missing_in_snapshot"], detail["missing_in_snapshot"])
+
+    def test_snapshot_trigger_decisions_and_reasons(self):
+        self.prs.extend([
+            {"number": 5, "merged_at": "2026-01-01", "closes_issue_numbers": []},
+            {"number": 6, "merged_at": "2026-01-01", "requested_reviewers": [{"login": "lin"}]},
+        ])
+        self.write_prs()
+        (self.directory / "issues.json").write_text(json.dumps([
+            {"number": 3, "state": "closed", "assignees": [], "labels": []},
+            {"number": 4, "state": "open", "assignees": [], "labels": [{"name": "bug"}]},
+            {"number": 7, "state": "closed"},
+        ]))
+        for relation, kind, number, verdict, reasons in (
+            ("CLOSES", "PullRequest", 1, "unmet", ["missing_in_snapshot"]),
+            ("CLOSES", "PullRequest", 5, "met", ["state_check", "missing_in_snapshot"]),
+            ("CLOSES", "Issue", 7, "unknown", ["missing_in_snapshot"]),
+            ("ASSIGNED_TO", "Issue", 3, "unmet", ["state_check", "has_label"]),
+            ("ASSIGNED_TO", "Issue", 4, "unknown", ["review_window_elapsed"]),
+            ("REVIEW_REQUESTED", "PullRequest", 6, "unknown", ["missing_before_merge"]),
+            ("REVIEW_REQUESTED", "PullRequest", 2, "unmet", ["state_check"]),
+        ):
+            with self.subTest(relation=relation, kind=kind, number=number):
+                detail = snapshot_preview(relation, kind, number, self.directory)
+                self.assertEqual(detail["trigger_status"], verdict)
+                self.assertEqual(detail["deciding_checks"], reasons)
+                rows = snapshot_preview(relation, kind, directory=self.directory)["objects"]
+                self.assertEqual(next(row for row in rows if row["number"] == number)["trigger_status"], verdict)
