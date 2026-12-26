@@ -1,6 +1,7 @@
 """Read-only evidence for the KubeBlocks GitHub action review scenarios."""
 
 import json
+from collections import defaultdict
 from pathlib import Path
 
 
@@ -38,11 +39,15 @@ def _absence(witnesses, complete):
     return "met" if complete else "unknown"
 
 
-def _issue_numbers(pr):
-    values = pr.get("closes_issue_numbers")
-    if isinstance(values, list) and all(type(n) is int and n > 0 for n in values):
-        return values
-    return None
+def _outgoing_targets(row, relation):
+    if relation != "CLOSES":
+        field = "assignees" if relation == "ASSIGNED_TO" else "requested_reviewers"
+        return _named_values(row, field, "login")
+    values = row.get("closes_issue_numbers")
+    if not isinstance(values, list):
+        return [], False
+    valid = [n for n in values if type(n) is int and n > 0]
+    return sorted(set(valid)), len(valid) == len(values)
 
 
 def closes_preview(subject_type, number=None, directory=SNAPSHOT_DIR):
@@ -54,13 +59,34 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
     if subject_type not in SUBJECT_FILES or relation not in RELATIONS or subject_type not in RELATIONS[relation]:
         raise ValueError("Unsupported relation for this object type.")
     subjects = json.loads((directory / SUBJECT_FILES[subject_type]).read_text())
+    is_pr = subject_type == "PullRequest"
+    incoming = relation == "CLOSES" and not is_pr
+    if incoming:
+        prs = json.loads((directory / SUBJECT_FILES["PullRequest"]).read_text())
+        sources = defaultdict(set)
+        complete = True
+        for pr in prs:
+            targets, row_complete = _outgoing_targets(pr, relation)
+            complete = complete and row_complete
+            for issue in targets:
+                sources[issue].add(pr["number"])
+
+    def evidence_for(row):
+        if incoming:
+            return sorted(sources.get(row["number"], ())), complete
+        return _outgoing_targets(row, relation)
+
     if number is None:
-        return {"objects": [{"number": row["number"], "title": row.get("title")} for row in subjects]}
+        return {"objects": [
+            {"number": row["number"], "title": row.get("title"),
+             "missing_in_snapshot": _absence(*evidence_for(row))}
+            for row in subjects
+        ]}
     subject = next((row for row in subjects if row["number"] == number), None)
     if subject is None:
         raise LookupError("Object is outside the captured snapshot.")
 
-    is_pr = subject_type == "PullRequest"
+    neighbors, readable = evidence_for(subject)
     state_field = "merged_at" if is_pr else "state"
     expected_state = "open" if relation == "ASSIGNED_TO" else "closed"
     state = subject.get(state_field)
@@ -73,16 +99,14 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
     result = {
         "subject_type": subject_type, "number": number, "relation": relation,
         "state_field": state_field, "state_value": state, "state_check": state_check,
-        "edge_direction": "outgoing",
+        "edge_direction": "incoming" if incoming else "outgoing",
+        "missing_in_snapshot": _absence(neighbors, readable),
+        "missing_in_history": "unmet" if neighbors else "unknown",
+        "checked_records": len(prs) if incoming else 1,
     }
     if relation != "CLOSES":
         field = "assignees" if relation == "ASSIGNED_TO" else "requested_reviewers"
-        users, complete = _named_values(subject, field, "login")
-        result.update(
-            checked_records=1, source_field=field, evidence=[{"user": login} for login in users],
-            missing_in_snapshot=_absence(users, complete),
-            missing_in_history="unmet" if users else "unknown",
-        )
+        result.update(source_field=field, evidence=[{"user": login} for login in neighbors])
         if relation == "ASSIGNED_TO":
             labels, complete = _named_values(subject, "labels", "name")
             result["labels"] = labels
@@ -92,24 +116,9 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
             result["missing_before_merge"] = "unknown"
         return result
 
-    rows = [subject] if is_pr else json.loads((directory / SUBJECT_FILES["PullRequest"]).read_text())
-    links = set()
-    complete = True
-    for pr in rows:
-        targets = _issue_numbers(pr)
-        if targets is None:
-            complete = False
-            continue
-        for issue in targets:
-            if is_pr or issue == number:
-                links.add((pr["number"], issue))
-
-    return {
-        **result,
-        "checked_records": len(rows),
-        "edge_direction": "outgoing" if is_pr else "incoming",
-        "missing_in_snapshot": _absence(links, complete),
-        "missing_in_history": "unmet" if links else "unknown",
-        "checked_prs": len(rows),
-        "evidence": [{"pull_request": pr, "issue": issue} for pr, issue in sorted(links)],
-    }
+    result["checked_prs"] = result["checked_records"]
+    result["evidence"] = [
+        {"pull_request": other if incoming else number, "issue": number if incoming else other}
+        for other in neighbors
+    ]
+    return result

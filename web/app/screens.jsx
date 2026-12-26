@@ -30,6 +30,22 @@ function snapshotHref(tenant, artifact, number, language) {
 function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, onSelect }) {
   const t = (en, zh) => tXS(language, en, zh);
   const list = useApiData("githubConditionPreview", [tenantId, subjectType, relation]);
+  const [query, setQuery] = useStateXS("");
+  const [evidenceFilter, setEvidenceFilter] = useStateXS("");
+  const objects = list.data?.objects || [];
+  function matches(obj, search, evidence) {
+    const term = search.trim().toLowerCase();
+    return (!evidence || obj.missing_in_snapshot === evidence) &&
+      (!term || ("#" + obj.number).includes(term) || (obj.title || "").toLowerCase().includes(term));
+  }
+  const visible = objects.filter(obj => matches(obj, query, evidenceFilter));
+  function updateFilters(search, evidence) {
+    setQuery(search);
+    setEvidenceFilter(evidence);
+    if (number && !objects.some(obj => String(obj.number) === number && matches(obj, search, evidence))) {
+      onSelect("");
+    }
+  }
   const preview = useApiData("githubConditionPreview", [tenantId, subjectType, relation, number], { enabled: !!number });
   const result = preview.data?.number === Number(number) && !preview.error ? preview.data : null;
   const isAssignment = relation === "ASSIGNED_TO";
@@ -47,10 +63,22 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
   return (
     <Panel title={relation + " " + t("condition preview", "条件试算")} style={{ marginBottom: 16 }}>
-      <label>{t("Snapshot object", "快照对象")}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+        <input className="input" type="search" aria-label={t("Search by number or title", "按编号或标题搜索")}
+               placeholder={t("Search by number or title", "按编号或标题搜索")}
+               value={query} onChange={event => updateFilters(event.target.value, evidenceFilter)} />
+        <select className="input" aria-label={t("Snapshot relation evidence", "快照关系证据")}
+                value={evidenceFilter} onChange={event => updateFilters(query, event.target.value)}>
+          <option value="">{t("All evidence", "全部证据")}</option>
+          <option value="unmet">{t("Relation recorded", "已记录关系")}</option>
+          <option value="met">{t("No relation recorded", "快照中未记录关系")}</option>
+          <option value="unknown">{t("Insufficient evidence", "证据不足")}</option>
+        </select>
+      </div>
+      <label>{t("Snapshot object", "快照对象")} {list.data && <span className="ct">{visible.length} / {objects.length}</span>}
         <select className="input" value={number} onChange={event => onSelect(event.target.value)}>
-          <option value="">{t("Select", "请选择")} {subjectType}</option>
-          {(list.data?.objects || []).map(obj => <option key={obj.number} value={obj.number}>#{obj.number} · {obj.title}</option>)}
+          <option value="">{list.data && !visible.length ? t("No matching objects", "没有匹配对象") : t("Select", "请选择") + " " + subjectType}</option>
+          {visible.map(obj => <option key={obj.number} value={obj.number}>#{obj.number} · {obj.title}</option>)}
         </select>
       </label>
       {(list.loading || (number && preview.loading)) && <p role="status">{t("Loading…", "加载中…")}</p>}
