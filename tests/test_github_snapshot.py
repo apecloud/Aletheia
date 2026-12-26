@@ -1,0 +1,88 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from aletheia.ontology.github_snapshot import closes_preview, snapshot_preview
+
+
+class GitHubClosesPreviewTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.prs = [
+            {"number": 1, "merged_at": "2026-01-01", "closes_issue_numbers": [3, 3]},
+            {"number": 2, "merged_at": None, "closes_issue_numbers": []},
+        ]
+        self.write_prs()
+        (self.directory / "issues.json").write_text(json.dumps([
+            {"number": 3, "state": "closed"}, {"number": 4, "state": "open"},
+        ]))
+
+    def write_prs(self):
+        (self.directory / "pull_requests.json").write_text(json.dumps(self.prs))
+
+    def preview(self, kind, number=None):
+        return closes_preview(kind, number, self.directory)
+
+    def test_direction_and_evidence(self):
+        pr = self.preview("PullRequest", 1)
+        issue = self.preview("Issue", 3)
+        self.assertEqual((pr["edge_direction"], issue["edge_direction"]), ("outgoing", "incoming"))
+        for result in [pr, issue]:
+            self.assertEqual(result["state_check"], "met")
+            self.assertEqual(result["evidence"], [{"pull_request": 1, "issue": 3}])
+            self.assertEqual(result["missing_in_history"], "unmet")
+            self.assertEqual(result["missing_in_snapshot"], "unmet")
+
+    def test_sampled_absence_and_state_are_independent(self):
+        for result in [self.preview("PullRequest", 2), self.preview("Issue", 4)]:
+            self.assertEqual(result["state_check"], "unmet")
+            self.assertEqual(result["missing_in_snapshot"], "met")
+            self.assertEqual(result["missing_in_history"], "unknown")
+
+    def test_incomplete_record_and_known_witness(self):
+        self.prs.append({"number": 5})
+        self.write_prs()
+        pr = self.preview("PullRequest", 5)
+        self.assertEqual(pr["state_check"], "unknown")
+        self.assertEqual(pr["missing_in_snapshot"], "unknown")
+        self.assertEqual(self.preview("Issue", 4)["missing_in_snapshot"], "unknown")
+        self.assertEqual(self.preview("Issue", 3)["missing_in_snapshot"], "unmet")
+
+    def test_scope_and_selection(self):
+        self.assertEqual([p["number"] for p in self.preview("PullRequest")["objects"]], [1, 2])
+        with self.assertRaises(LookupError):
+            self.preview("Issue", 1)
+        with self.assertRaises(ValueError):
+            self.preview("Commit", 1)
+
+    def test_assignee_with_incomplete_metadata_and_labels(self):
+        issues = [
+            {"number": 1, "state": "open", "assignees": [], "labels": [{"name": "bug"}]},
+            {"number": 2, "state": "closed", "assignees": [None, {"login": "lin"}], "labels": []},
+            {"number": 3, "assignees": [{}]},
+        ]
+        (self.directory / "issues.json").write_text(json.dumps(issues))
+        for number, expected in [(1, ("met", "met", "met")), (2, ("unmet", "unmet", "unmet")),
+                                 (3, ("unknown", "unknown", "unknown"))]:
+            with self.subTest(number=number):
+                row = snapshot_preview("ASSIGNED_TO", "Issue", number, self.directory)
+                self.assertEqual((row["state_check"], row["missing_in_snapshot"], row["has_label"]), expected)
+                self.assertEqual(row["review_window_elapsed"], "unknown")
+        self.assertEqual(snapshot_preview("ASSIGNED_TO", "Issue", 2, self.directory)["evidence"], [{"user": "lin"}])
+
+    def test_requested_reviewer_cannot_establish_request_time(self):
+        self.prs[0]["requested_reviewers"] = [{"login": "alex"}, {"login": "alex"}]
+        self.prs[1]["requested_reviewers"] = []
+        self.write_prs()
+        positive = snapshot_preview("REVIEW_REQUESTED", "PullRequest", 1, self.directory)
+        self.assertEqual(positive["evidence"], [{"user": "alex"}])
+        self.assertEqual(positive["missing_in_snapshot"], "unmet")
+        self.assertEqual(positive["missing_before_merge"], "unknown")
+        empty = snapshot_preview("REVIEW_REQUESTED", "PullRequest", 2, self.directory)
+        self.assertEqual(empty["missing_in_snapshot"], "met")
+        self.assertEqual(empty["missing_in_history"], "unknown")
+        with self.assertRaises(ValueError):
+            snapshot_preview("REVIEW_REQUESTED", "Issue", 1, self.directory)

@@ -337,6 +337,16 @@
       return data;
     },
 
+    async githubClosesPreview(tenant, type, number) {
+      return fetchJson(withTenantQs("/api/ontology/github-closes-preview", tenant, number ? { type, number } : { type }));
+    },
+
+    async githubConditionPreview(tenant, type, relation, number) {
+      const params = { type, relation };
+      if (number) params.number = number;
+      return fetchJson(withTenantQs("/api/ontology/github-condition-preview", tenant, params));
+    },
+
     async ontologyModelGraph(tenant, { limit = 300 } = {}) {
       const data = await fetchJson(withTenantQs("/api/graph/ontology-model", tenant, {
         limit: String(limit),
