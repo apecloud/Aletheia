@@ -1,6 +1,8 @@
-# KubeBlocks GitHub competency questions
+# KubeBlocks GitHub domain pack
 
-`cases.json` freezes the business question, action name, subject, scope and expected answer for each case. The answer includes the relation predicate, traversal direction, typed graph neighbor IDs, matched evidence, per-condition results and aggregate verdict. `direction: lacks` describes the predicate. `edge_direction: incoming` or `outgoing` describes traversal from the selected object.
+This directory is a declarative Domain Pack. `pack.json` owns the tenant mapping, graph schema, pinned snapshot sets, action declarations, competency questions, and runtime adapter names. `python -m aletheia.domain_pack validate kubeblocks-github` checks that these references and business cases are internally consistent before replay or review.
+
+`competency_questions.json` freezes the business question, action name, subject, scope and expected answer for each case. The answer includes the relation predicate, traversal direction, typed graph neighbor IDs, matched evidence, per-condition results and aggregate verdict. `direction: lacks` describes the predicate. `edge_direction: incoming` or `outgoing` describes traversal from the selected object.
 
 | Scope | Input and interpretation |
 | --- | --- |
@@ -9,15 +11,15 @@
 
 PR #10822 names #10816 in its captured body. The inverse case expects #10818, #10820 and #10822, with evidence from each PR. In the captured fixture, PR #10819 has a readable empty list. In the fault-injection fixture the same PR has no such field. Both fixtures lack complete historical coverage, and the reviewer list has no request timestamps.
 
-Run `python -m evals.github_action_replay --json` for the per-case report, or `python -m unittest tests.test_github_action_replay` to also run the mutation checks. The replay reads the committed fixtures, invokes the importer's in-memory graph builder and the review API's snapshot evaluator, and requires no database, GitHub credentials or model service.
+Run `python -m evals.github_action_replay --json` for the per-case report, or `python -m unittest tests.test_github_action_replay` to also run the mutation checks. The replay reads the pack, invokes the importer's in-memory graph builder and the review API's snapshot evaluator, and requires no database, GitHub credentials or model service.
 
 To open the same fixture in the existing review UI, start the API server in a configured Aletheia environment with an approved KubeBlocks `CLOSES` link definition:
 
 ```bash
-python -m aletheia.interfaces.api.server --host 127.0.0.1 --port 8784 --disable-continuous-enrichment-scheduler --github-snapshot-dir evals/fixtures/github_actions/captured
+python -m aletheia.interfaces.api.server --host 127.0.0.1 --port 8784 --disable-continuous-enrichment-scheduler --github-snapshot-dir domain_packs/kubeblocks-github/snapshots/captured
 ```
 
-Use tenant `kubeblocks-github-v1`, action `RequestIssueLinkForOrphanedPullRequest`, and PR #10822. Follow the evidence to issue #10816 and inspect its incoming PRs. For the incomplete-field demonstration, start the server on port 8785 with directory `evals/fixtures/github_actions/field_omitted` and select PR #10819. The API continues to check the tenant and approved link signature before reading the selected snapshot.
+Use tenant `kubeblocks-github-v1`, action `RequestIssueLinkForOrphanedPullRequest`, and PR #10822. Follow the evidence to issue #10816 and inspect its incoming PRs. For the incomplete-field demonstration, start the server on port 8785 with directory `domain_packs/kubeblocks-github/snapshots/field_omitted` and select PR #10819. The API continues to check the tenant and approved link signature before reading the selected snapshot.
 
 ## Compare a candidate condition
 
@@ -28,7 +30,7 @@ Running a candidate also updates the page permalink with the candidate condition
 The same comparison runs offline:
 
 ```bash
-python -m evals.github_action_replay --candidate evals/fixtures/github_actions/require_closing_issue.json --json
+python -m evals.github_action_replay --candidate domain_packs/kubeblocks-github/proposals/require_closing_issue.json --json
 ```
 
 The report counts verdicts that changed, stayed the same, or could not be evaluated for the selected action. It also counts baseline questions about other actions. Inspect a case for the scope, verdicts, deciding checks and exact evidence. Proposed changes between `has` and `lacks` reuse the same graph and evaluator. A different relation or endpoint is reported against each affected question until there is a validated evaluator for that change. The CLI returns zero for a valid comparison, including expected verdict changes, and nonzero for a blocked comparison, baseline regression or invalid proposal.

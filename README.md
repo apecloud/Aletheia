@@ -28,6 +28,7 @@ injecting Employee/Order demo objects.
 | --- | --- |
 | `config/` | Tenant configuration examples |
 | `datasets/` | Local sample datasets used by demos and smoke tests |
+| `domain_packs/` | Declarative domain schemas, actions, competency questions, pinned snapshots, and review notes |
 | `docker/` | Local MySQL, PostGIS, and Nebula Graph compose stack |
 | `docs/` | Business context documents consumed by agents |
 | `evals/` | Ontology evaluation helpers |
@@ -182,17 +183,26 @@ python -m unittest \
   tests/test_us_iran_war_import.py
 ```
 
-### Replay GitHub action competency questions
+### Domain packs and GitHub action competency questions
+
+Domain-specific sources, schemas, actions, business questions, and pinned snapshots are declared in `domain_packs/`. Each pack has a `pack.json` manifest and is validated as one unit. KubeBlocks GitHub is the first migrated pack.
+
+```bash
+python -m aletheia.domain_pack list
+python -m aletheia.domain_pack validate kubeblocks-github
+```
+
+The API exposes the tenant-scoped catalog at `/api/domain-packs` and details at `/api/domain-packs/kubeblocks-github`.
 
 Run the read-only baseline from the repository root using the project Python environment.
 
 ```bash
 python -m evals.github_action_replay
 python -m evals.github_action_replay --json
-python -m evals.github_action_replay --candidate evals/fixtures/github_actions/require_closing_issue.json --json
+python -m evals.github_action_replay --candidate domain_packs/kubeblocks-github/proposals/require_closing_issue.json --json
 ```
 
-Each case compares the registered action template, the neighbors produced by the GitHub importer in memory, and the snapshot verdict and evidence used by the review API. A mismatch prints the expected and observed values and returns a nonzero exit code. The [fixture notes](evals/fixtures/github_actions/README.md) describe the query scope and fault-injection cases.
+Each case compares the action declared by the pack, the neighbors produced by the GitHub importer in memory, and the snapshot verdict and evidence used by the review API. A mismatch prints the expected and observed values and returns a nonzero exit code. The [pack notes](domain_packs/kubeblocks-github/README.md) describe the query scope and fault-injection cases.
 
 ### 8. Check frontend bundles
 
@@ -266,6 +276,7 @@ python scripts/run_reasoning_loop.py \
 | `tests/test_continuous_enrichment_frontier.py` | Enrich agent frontier priority, cooldown, and graph coverage fallback |
 | `tests/test_reasoning_deep_graph.py` | Multi-hop reasoning finding shape and evidence path requirements |
 | `tests/test_us_iran_war_import.py` | US-Iran impact dataset import fixtures and graph-reasoning inputs |
+| `tests/test_domain_pack.py` | Domain pack schema, action/question consistency, snapshot paths, and tenant-safe catalog contract |
 
 Run all current tests:
 

@@ -14,6 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from sqlalchemy import bindparam, create_engine, text
 from aletheia.core.tenant_registry import TenantRegistry
+from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
 from aletheia.ontology.github_snapshot import RELATIONS, SNAPSHOT_DIR, snapshot_preview
 from aletheia.interfaces.api.helpers import DB_URL, SOURCE_DB_URL, STATIC_ROOT
 from aletheia.interfaces.api.http_server import LocalThreadingHTTPServer
@@ -48,6 +49,22 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
                     "tenants": self.repository.tenant_registry.list_public(),
                 }
             )
+            return
+        if parsed.path == "/api/domain-packs":
+            packs = [pack.summary() for pack in list_domain_packs() if pack.tenant_id == tenant.tenant_id]
+            self._send_json({"tenant": tenant.public_dict(), "packs": packs})
+            return
+        if parsed.path.startswith("/api/domain-packs/"):
+            pack_id = unquote(parsed.path.removeprefix("/api/domain-packs/").strip("/"))
+            try:
+                pack = load_domain_pack(pack_id)
+            except (DomainPackError, OSError) as exc:
+                self._send_error(HTTPStatus.NOT_FOUND, str(exc))
+                return
+            if pack.tenant_id != tenant.tenant_id:
+                self._send_error(HTTPStatus.NOT_FOUND, "Domain pack is not available for this tenant.")
+                return
+            self._send_json({"tenant": tenant.public_dict(), "pack": pack.summary()})
             return
         if parsed.path == "/api/artifacts":
             filters = {key: values[0] for key, values in parse_qs(parsed.query).items() if values and values[0]}

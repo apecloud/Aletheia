@@ -35,38 +35,23 @@ from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 
 from aletheia.core.tenant_registry import default_metadata_db_url  # noqa: E402
+from aletheia.domain_pack import load_domain_pack  # noqa: E402
 from aletheia.enrichment.schema_sync import sync_tenant_schema  # noqa: E402
 from aletheia.graph_store.nebula_client import NebulaGraphClient, insert_with_schema_retry  # noqa: E402
 from aletheia.ontology.registry import propose_edge_type, propose_node_type  # noqa: E402
 from aletheia.ontology.store import ensure_artifact_schema  # noqa: E402
 
-DEFAULT_TENANT_ID = "kubeblocks-github-v1"
-DEFAULT_SPACE = "kubeblocks_kg"
+DOMAIN_PACK = load_domain_pack("kubeblocks-github")
+DEFAULT_TENANT_ID = DOMAIN_PACK.tenant_id
+DEFAULT_SPACE = DOMAIN_PACK.manifest["graph_space"]
 DEFAULT_DATA_DIR = ROOT / "datasets" / "kubeblocks_github"
-DEFAULT_REPO_SLUG = "apecloud/kubeblocks"
+DEFAULT_REPO_SLUG = DOMAIN_PACK.manifest["source"]["repository"]
 
 # Every property is "string" -- see module docstring for why.
-NODE_TYPES: dict[str, list[str]] = {
-    "Repository": ["name"],
-    "Issue": ["number", "title", "state", "created_at", "closed_at"],
-    "PullRequest": ["number", "title", "state", "created_at", "closed_at", "merged_at", "base_ref"],
-    "Commit": ["sha", "message", "authored_at"],
-    "User": ["login"],
-    "Label": ["name"],
-    "File": ["file_path"],
-}
-
-# name -> (domain, range)
+NODE_TYPES: dict[str, list[str]] = DOMAIN_PACK.manifest["schema"]["node_types"]
 EDGE_TYPES: dict[str, tuple[list[str], list[str]]] = {
-    "AUTHORED": (["User"], ["Issue", "PullRequest", "Commit"]),
-    "CLOSES": (["PullRequest"], ["Issue"]),
-    "MERGES": (["PullRequest"], ["Commit"]),
-    "PARENT_COMMIT": (["Commit"], ["Commit"]),
-    "LABELED_WITH": (["Issue", "PullRequest"], ["Label"]),
-    "ASSIGNED_TO": (["Issue", "PullRequest"], ["User"]),
-    "REVIEW_REQUESTED": (["PullRequest"], ["User"]),
-    "TOUCHES": (["Commit"], ["File"]),
-    "BELONGS_TO": (["Issue", "PullRequest", "Commit"], ["Repository"]),
+    name: (definition["domain"], definition["range"])
+    for name, definition in DOMAIN_PACK.edge_types.items()
 }
 
 

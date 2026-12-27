@@ -3,8 +3,8 @@ from unittest.mock import patch
 
 from aletheia.ontology import github_snapshot
 from evals.github_action_replay import compare_candidate, replay
+from evals.github_action_replay import ACTIONS
 from scripts.import_kubeblocks_github_dataset import GraphBuilder
-from scripts.register_kubeblocks_github_actions import ACTIONS
 
 
 class GitHubActionReplayTest(unittest.TestCase):

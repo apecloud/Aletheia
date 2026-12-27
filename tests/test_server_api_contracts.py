@@ -215,7 +215,7 @@ class ServerApiContractTest(unittest.TestCase):
         tenant_id = "kubeblocks-github-v1"
         self.review_repository.tenant_registry.tenant = FakeTenant(tenant_id=tenant_id)
         definition = {"status": "approved", "payload": {"domain": ["PullRequest"], "range": ["Issue"]}}
-        fixtures = Path(__file__).resolve().parents[1] / "evals/fixtures/github_actions/captured"
+        fixtures = Path(__file__).resolve().parents[1] / "domain_packs/kubeblocks-github/snapshots/captured"
         path = f"/api/ontology/github-condition-preview?tenant={tenant_id}&relation=CLOSES"
         self.server.RequestHandlerClass.github_snapshot_dir = fixtures
         with patch.object(self.review_repository, "get_artifact", return_value=definition), patch(
@@ -241,6 +241,25 @@ class ServerApiContractTest(unittest.TestCase):
         self.assertEqual(payload["tenants"][0]["graph_database"], "tenant_a_graph")
         self.assertNotIn("metadata_db_url", payload["current"])
         self.assertNotIn("source_db_url", payload["current"])
+
+    def test_domain_pack_catalog_is_tenant_scoped(self):
+        tenant_id = "kubeblocks-github-v1"
+        self.review_repository.tenant_registry.tenant = FakeTenant(
+            tenant_id=tenant_id,
+            namespace="kubeblocks_github_v1",
+            display_name="KubeBlocks GitHub Activity",
+            graph_database="kubeblocks_kg",
+        )
+        _, _, response = self._request_json(f"/api/domain-packs?tenant={tenant_id}")
+        self.assertEqual([row["id"] for row in response["packs"]], ["kubeblocks-github"])
+        _, _, detail = self._request_json(f"/api/domain-packs/kubeblocks-github?tenant={tenant_id}")
+        self.assertEqual(detail["pack"]["id"], "kubeblocks-github")
+        self.assertEqual(detail["pack"]["competency_question_count"], 12)
+
+        self.review_repository.tenant_registry.tenant = FakeTenant()
+        _, _, other = self._request_json("/api/domain-packs")
+        self.assertEqual(other["packs"], [])
+        self.assertEqual(self._request_error("/api/domain-packs/kubeblocks-github")[0], HTTPStatus.NOT_FOUND)
 
     def test_ontology_catalog_maps_ui_query_aliases_to_repository_filters(self):
         query = urlencode({"tenant": "tenant-a", "kind": "object", "q": "Customer"})

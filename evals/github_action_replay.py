@@ -5,12 +5,13 @@ import hashlib
 import json
 from pathlib import Path
 
+from aletheia.domain_pack import load_domain_pack
 from aletheia.ontology.github_snapshot import snapshot_preview
 from scripts.import_kubeblocks_github_dataset import DEFAULT_REPO_SLUG, EDGE_TYPES, build_graph, issue_id, pr_id
-from scripts.register_kubeblocks_github_actions import ACTIONS
 
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures" / "github_actions"
+DOMAIN_PACK = load_domain_pack("kubeblocks-github")
+ACTIONS = DOMAIN_PACK.actions
 CHECKS = ("state_check", "missing_in_snapshot", "missing_in_history", "missing_before_merge",
           "has_label", "review_window_elapsed")
 
@@ -53,12 +54,12 @@ def observe(case, action, graph, directory):
 
 
 def replay(candidate=None):
-    cases = json.loads((FIXTURES / "cases.json").read_text())
+    cases = DOMAIN_PACK.competency_questions
     actions = {action["name"]: action for action in ACTIONS}
     graphs = {}
     results = []
     for case in cases:
-        directory = FIXTURES / case["snapshot"]
+        directory = DOMAIN_PACK.snapshot_path(case["snapshot"])
         expected = case["expected"]
         try:
             if directory not in graphs:
