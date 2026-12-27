@@ -21,18 +21,26 @@ const githubPreviewSpecs = {
   "action:flagmergewithoutreviewgovernancerisk": ["PullRequest", "REVIEW_REQUESTED"],
 };
 
-function snapshotHref(tenant, artifact, number, language, impact) {
+function clearSnapshotParams(url) {
+  for (const key of ["snapshot_number", "snapshot_impact", "snapshot_query", "snapshot_filter"]) {
+    url.searchParams.delete(key);
+  }
+}
+
+function snapshotHref(tenant, artifact, number, language, impact, filters = {}) {
   const params = new URLSearchParams({ screen: "ontology", tenant, artifact, lang: language });
   if (number) params.set("snapshot_number", number);
   if (impact) params.set("snapshot_impact", impact);
+  if (filters.query) params.set("snapshot_query", filters.query);
+  if (filters.evidence) params.set("snapshot_filter", filters.evidence);
   return "/?" + params.toString();
 }
 
-function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, impact, onSelect }) {
+function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, impact, filters, onSelect }) {
   const t = (en, zh) => tXS(language, en, zh);
   const list = useApiData("githubConditionPreview", [tenantId, subjectType, relation]);
-  const [query, setQuery] = useStateXS("");
-  const [evidenceFilter, setEvidenceFilter] = useStateXS("");
+  const { query = "", evidence: evidenceFilter = "" } = filters;
+  const filtered = !!(query.trim() || evidenceFilter);
   const objects = list.data?.objects || [];
   function matches(obj, search, evidence) {
     const term = search.trim().toLowerCase();
@@ -42,11 +50,8 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   }
   const visible = objects.filter(obj => matches(obj, query, evidenceFilter));
   function updateFilters(search, evidence) {
-    setQuery(search);
-    setEvidenceFilter(evidence);
-    if (number && !objects.some(obj => String(obj.number) === number && matches(obj, search, evidence))) {
-      onSelect("", impact);
-    }
+    const keepSelection = objects.some(obj => String(obj.number) === number && matches(obj, search, evidence));
+    onSelect(keepSelection ? number : "", impact, { query: search, evidence });
   }
   const preview = useApiData("githubConditionPreview", [tenantId, subjectType, relation, number], { enabled: !!number });
   const result = preview.data?.number === Number(number) && !preview.error ? preview.data : null;
@@ -60,7 +65,7 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
     enabled: isClosing && subjectType === "PullRequest" && !!result?.evidence.length,
   });
   const capturedIssues = new Set((reverseList.data?.objects || []).map(object => object.number));
-  const changed = objects.filter(obj => obj.when_present_status && obj.trigger_status !== obj.when_present_status);
+  const changed = visible.filter(obj => obj.when_present_status && obj.trigger_status !== obj.when_present_status);
   const stateLabel = subjectType === "PullRequest" ? t("PR merged", "PR 已合并")
     : isAssignment ? t("Issue open", "Issue 开放中") : t("Issue closed", "Issue 已关闭");
   const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
@@ -68,27 +73,20 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   for (const before of Object.keys(labels)) {
     for (const after of Object.keys(labels)) {
       if (before === after && after !== "unknown") continue;
-      const rows = objects.filter(obj => obj.trigger_status === before && obj.when_present_status === after);
-      if (rows.length) {
+      const key = before + "-" + after;
+      const rows = visible.filter(obj => obj.trigger_status === before && obj.when_present_status === after);
+      if (rows.length || (filtered && key === impact)) {
         const label = before === after ? t("Still needs evidence", "仍需补证") : labels[before] + " → " + labels[after];
-        impactGroups.push({ key: before + "-" + after, label, rows });
+        impactGroups.push({ key, label, rows });
       }
     }
   }
   const activeGroup = impactGroups.find(group => group.key === impact) || impactGroups[0];
   const impactRows = activeGroup.rows;
   const impactIndex = impactRows.findIndex(obj => String(obj.number) === number);
-  function inspectImpact(nextNumber, groupKey = activeGroup.key) {
-    const row = objects.find(obj => String(obj.number) === nextNumber);
-    if (row && !matches(row, query, evidenceFilter)) {
-      setQuery("");
-      setEvidenceFilter("");
-    }
-    onSelect(nextNumber, groupKey);
-  }
   function selectImpactGroup(group) {
     const keepSelection = group.rows.some(obj => String(obj.number) === number);
-    inspectImpact(keepSelection ? number : String(group.rows[0].number), group.key);
+    onSelect(keepSelection ? number : String(group.rows[0].number), group.key);
   }
   const reasonHeadings = { met: t("Satisfied checks", "已满足的条件"), unmet: t("Failed checks", "未满足的条件"), unknown: t("Missing evidence for", "尚需补证的条件") };
   const checkNames = {
@@ -120,6 +118,9 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
             <option value="unknown">{t("Insufficient evidence", "证据不足")}</option>
           </optgroup>
         </select>
+        {(query || evidenceFilter) && <button type="button" className="btn sm" onClick={() => updateFilters("", "")}>
+          {t("Clear filters", "清除筛选")}
+        </button>}
       </div>
       <label>{t("Snapshot object", "快照对象")} {list.data && <span className="ct">{visible.length} / {objects.length}</span>}
         <select className="input" value={number} onChange={event => onSelect(event.target.value, impact ? "changed" : "")}>
@@ -133,7 +134,7 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
             event.preventDefault();
             onSelect(number, impact ? "" : "changed");
           }}>{t("Compare relation requirement: absent → present", "试算关系条件：缺少 → 存在")} · {relation}</summary>
-          <p>{t("Changed verdicts", "判定发生变化的对象")} · {changed.length} / {objects.length}</p>
+          <p>{filtered ? t("Changed verdicts in filtered objects", "筛选范围内判定变化的对象") : t("Changed verdicts", "判定发生变化的对象")} · {changed.length} / {visible.length}</p>
           {relation === "REVIEW_REQUESTED" && <p>{t("The snapshot contains no request timestamps for either rule.", "两条规则都需要核对请求时间，快照未采集该时间。")}</p>}
           {impactGroups.length > 1 && (
             <div role="group" aria-label={t("Filter by verdict transition", "按判定变化筛选")}
@@ -147,11 +148,12 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
               ))}
             </div>
           )}
+          {filtered && !impactRows.length && <p role="status">{t("No objects in this group match the filters.", "当前分组没有符合筛选条件的对象。")}</p>}
           {impactRows.length > 0 && (
             <>
               <label>{activeGroup.key === "unknown-unknown" ? t("Inspect an object needing evidence", "核对待补证对象") : t("Inspect a changed object", "核对变化对象")}
                 <select className="input" value={impactIndex >= 0 ? number : ""}
-                        onChange={event => inspectImpact(event.target.value)}>
+                        onChange={event => onSelect(event.target.value, activeGroup.key)}>
                   <option value="">{t("Select", "请选择")} {subjectType}</option>
                   {impactRows.map(obj => <option key={obj.number} value={obj.number}>
                     #{obj.number} · {labels[obj.trigger_status]} → {labels[obj.when_present_status]} · {obj.title}
@@ -160,14 +162,14 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
               </label>
               <div className="row-flex" role="group" aria-label={t("Review this group", "逐条核对当前分组")} style={{ marginBlock: 8 }}>
                 <button type="button" className="btn sm" disabled={impactIndex <= 0}
-                        onClick={() => inspectImpact(String(impactRows[impactIndex - 1].number))}>
+                        onClick={() => onSelect(String(impactRows[impactIndex - 1].number), activeGroup.key)}>
                   {t("Previous", "上一条")}
                 </button>
                 {impactIndex >= 0 && <span aria-live="polite">
                   {t(`${impactIndex + 1} of ${impactRows.length}`, `第 ${impactIndex + 1} 条，共 ${impactRows.length} 条`)}
                 </span>}
                 <button type="button" className="btn sm" disabled={impactIndex === impactRows.length - 1}
-                        onClick={() => inspectImpact(String(impactRows[impactIndex + 1].number))}>
+                        onClick={() => onSelect(String(impactRows[impactIndex + 1].number), activeGroup.key)}>
                   {impactIndex < 0 ? t("Start review", "开始核对") : t("Next", "下一条")}
                 </button>
               </div>
@@ -335,9 +337,11 @@ function Ontology({ data, tenant, language }) {
   const [snapshot, setSnapshot] = useStateXS(() => {
     const params = new URLSearchParams(location.search);
     const number = params.get("snapshot_number") || "";
+    const evidence = params.get("snapshot_filter") || "";
     return { tenant: params.get("tenant"), artifact: params.get("artifact"),
       number: /^[1-9][0-9]*$/.test(number) ? number : "",
-      impact: params.get("snapshot_impact") || "" };
+      impact: params.get("snapshot_impact") || "",
+      filters: { query: params.get("snapshot_query") || "", evidence: /^(trigger:)?(met|unmet|unknown)$/.test(evidence) ? evidence : "" } };
   });
   const currentSnapshot = snapshot.tenant === tenantId && snapshot.artifact === canonicalKey ? snapshot : null;
   const snapshotNumber = currentSnapshot?.number || "";
@@ -347,9 +351,9 @@ function Ontology({ data, tenant, language }) {
     setSnapshot({ tenant: tenantId, artifact: key, number: "" });
     history.replaceState(null, "", snapshotHref(tenantId, key, "", language));
   }
-  function selectSnapshot(number, impact) {
-    setSnapshot({ tenant: tenantId, artifact: canonicalKey, number, impact });
-    history.replaceState(null, "", snapshotHref(tenantId, canonicalKey, number, language, impact));
+  function selectSnapshot(number, impact, filters = currentSnapshot?.filters) {
+    setSnapshot({ tenant: tenantId, artifact: canonicalKey, number, impact, filters });
+    history.replaceState(null, "", snapshotHref(tenantId, canonicalKey, number, language, impact, filters));
   }
   const previewSpec = githubPreviewSpecs[canonicalKey];
   const graphTypeForSelected = canonicalKey ? graphTypeByArtifact[canonicalKey] : null;
@@ -418,7 +422,7 @@ function Ontology({ data, tenant, language }) {
       if (ontologyTab === "discovered") {
         url.searchParams.set("ontology_tab", "discovered");
         url.searchParams.delete("artifact");
-        url.searchParams.delete("snapshot_number");
+        clearSnapshotParams(url);
         if (selectedCandidateKey) url.searchParams.set("ontology_candidate", selectedCandidateKey);
         else url.searchParams.delete("ontology_candidate");
       } else {
@@ -690,14 +694,14 @@ function Ontology({ data, tenant, language }) {
                   <div className={"tab" + (detailMode === "governance" ? " active" : "")} onClick={() => setDetailMode("governance")}>{tXS(language, "Governance & Impact", "治理与影响")}</div>
                 </div>
                 <div className="spacer" />
-                <a className="tool" href={snapshotHref(tenantId, canonicalKey, snapshotNumber, language, snapshotImpact)}>{tXS(language, "Permalink", "固定链接")}</a>
+                <a className="tool" href={snapshotHref(tenantId, canonicalKey, snapshotNumber, language, snapshotImpact, currentSnapshot?.filters)}>{tXS(language, "Permalink", "固定链接")}</a>
               </div>
 
               <div style={{ flex: 1, overflow: "auto", padding: "var(--pad-4) var(--pad-5)" }}>
                 {detailMode === "source" && (
                   <>
                     {tenantId === "kubeblocks-github-v1" && previewSpec && !isMock && (
-                      <GitHubConditionPreview impact={snapshotImpact} number={snapshotNumber} onSelect={selectSnapshot} key={tenantId + canonicalKey} tenantId={tenantId} subjectType={previewSpec[0]} relation={previewSpec[1]} language={language} />
+                      <GitHubConditionPreview filters={currentSnapshot?.filters || {}} impact={snapshotImpact} number={snapshotNumber} onSelect={selectSnapshot} key={tenantId + canonicalKey} tenantId={tenantId} subjectType={previewSpec[0]} relation={previewSpec[1]} language={language} />
                     )}
                     <Panel eyebrow={tXS(language, "Canonical schema", "正式 schema")} title={tXS(language, "Definition payload", "定义 payload")} count={`v${selected.version}`} style={{ marginBottom: 16 }}>
                       <JsonView data={selected.payload || {}} />
