@@ -1,6 +1,7 @@
 """Replay KubeBlocks GitHub competency questions against a pinned local snapshot."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -105,11 +106,15 @@ def compare_candidate(proposal):
         before, after = row["actual"], row.get("candidate")
         status = "blocked" if after is None else (
             "changed" if before["trigger_status"] != after["trigger_status"] else "unchanged")
-        cases.append({
+        case = {
             "id": row["id"], "question": row["question"], "snapshot": row["snapshot"],
             "subject_type": row["subject_type"], "number": row["number"], "status": status,
             "before": before, "after": after, "error": row.get("error"),
-        })
+        }
+        if after is not None:
+            payload = json.dumps(case, sort_keys=True, separators=(",", ":")).encode()
+            case["review_revision"] = hashlib.sha256(payload).hexdigest()
+        cases.append(case)
     return {
         "action": action["name"], "baseline_condition": action["trigger_condition"], "candidate_condition": condition,
         "total": len(results), "unaffected": len(results) - len(cases),
