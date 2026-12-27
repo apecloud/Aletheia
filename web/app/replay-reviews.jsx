@@ -11,6 +11,7 @@ function ReplayReviewComparison({ tenant, report, verdicts, followUps, t }) {
   const [comparison, setComparison] = React.useState(null);
   const [loading, setLoading] = React.useState(false);
   const sequence = React.useRef(0);
+  React.useEffect(() => () => { sequence.current += 1; }, []);
   const messages = {
     invalid_file: t("Could not read a review export.", "无法读取审核意见导出文件。"),
     other_comparison: t("Different tenant, action or conditions.", "租户、动作或条件不同。"),
@@ -23,15 +24,17 @@ function ReplayReviewComparison({ tenant, report, verdicts, followUps, t }) {
     const selected = ++sequence.current;
     setComparison(null);
     setLoading(files.length > 0);
+    event.target.value = "";
     if (!files.length) return;
-    const documents = await Promise.all(files.map(async (file, index) => {
-      const source = (index + 1) + ". " + file.name;
-      try { return { source, data: JSON.parse(await file.text()) }; }
-      catch { return { source, data: null }; }
-    }));
-    if (selected === sequence.current) {
-      setComparison(compareReplayReviews(documents, tenant, report, followUps));
-      setLoading(false);
+    try {
+      const documents = await Promise.all(files.map(async (file, index) => {
+        const source = (index + 1) + ". " + file.name;
+        try { return { source, data: JSON.parse(await file.text()) }; }
+        catch { return { source, data: null }; }
+      }));
+      if (selected === sequence.current) setComparison(compareReplayReviews(documents, tenant, report, followUps));
+    } finally {
+      if (selected === sequence.current) setLoading(false);
     }
   }
   return <details style={{ marginBlock: 12 }}>
