@@ -1141,7 +1141,9 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
         mime_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", mime_type)
-        if file_path.suffix in {".js", ".jsx", ".html"}:
+        if file_path.is_relative_to(STATIC_ROOT / "vendor") and file_path.suffix == ".js":
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")
+        elif file_path.suffix in {".js", ".jsx", ".html"}:
             self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
