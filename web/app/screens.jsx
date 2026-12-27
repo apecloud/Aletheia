@@ -70,11 +70,94 @@ function RelatedClosingEvidence({ tenantId, type, number, artifact, language }) 
   );
 }
 
+function CaseFeedbackForm({ saved, candidateVerdict, verdicts, onSave, t }) {
+  const [decision, setDecision] = useStateXS(saved?.decision || "");
+  const [correction, setCorrection] = useStateXS(saved?.reviewed_verdict || "");
+  const [reason, setReason] = useStateXS(saved?.reason || "");
+  const [failed, setFailed] = useStateXS(false);
+  const reviewed = decision === "confirm" ? candidateVerdict : correction;
+  const valid = decision && reason.trim() && (decision === "confirm" || (reviewed in verdicts && reviewed !== candidateVerdict));
+  const modified = decision !== saved?.decision || reviewed !== saved?.reviewed_verdict || reason.trim() !== saved?.reason;
+
+  function submit(event) {
+    event.preventDefault();
+    if (!valid || !modified) return;
+    const written = onSave({ decision, reviewed_verdict: reviewed, reason: reason.trim(), saved_at: new Date().toISOString() });
+    setFailed(!written);
+  }
+  return <form onSubmit={submit}>
+    <fieldset><legend>{t("Case review", "案例审核")}</legend>
+      <label>{t("Decision", "审核意见")}
+        <select className="input" aria-label={t("Decision", "审核意见")} value={decision} onChange={e => setDecision(e.target.value)} required>
+          <option value="">{t("Select…", "请选择")}</option>
+          <option value="confirm">{t("Confirm candidate verdict", "确认候选判定")}</option>
+          <option value="overturn">{t("Overturn candidate verdict", "推翻候选判定")}</option>
+        </select>
+      </label>
+      {decision === "overturn" && <label>{t("Corrected verdict", "改判结果")}
+        <select className="input" aria-label={t("Corrected verdict", "改判结果")} value={correction === candidateVerdict ? "" : correction} onChange={e => setCorrection(e.target.value)} required>
+          <option value="">{t("Select…", "请选择")}</option>
+          {Object.entries(verdicts).filter(([key]) => key !== candidateVerdict).map(([key, value]) => <option key={key} value={key}>{value}</option>)}
+        </select>
+      </label>}
+      <label>{t("Reason", "审核理由")}
+        <textarea className="input" required value={reason} onChange={e => setReason(e.target.value)} rows={2} />
+      </label>
+      <button className="btn sm" type="submit" disabled={!valid || !modified}>{t("Save review", "保存审核意见")}</button>
+      {failed && <p role="alert">{t("Could not save. Check this browser’s storage and retry.", "保存失败，请检查浏览器存储后重试。")}</p>}
+    </fieldset>
+  </form>;
+}
+
 function CandidateReplayReport({ tenant, action, condition, t }) {
   const replay = useApiData("githubActionReplay", [tenant, action, condition]);
   if (replay.error) return <p role="alert">{replay.error.message} <button type="button" className="btn sm" onClick={replay.refetch}>{t("Retry", "重试")}</button></p>;
   if (!replay.data || replay.loading) return <p role="status">{t("Replaying fixed cases…", "正在回放固定案例…")}</p>;
-  const report = replay.data;
+  return <CandidateReplayResults tenant={tenant} report={replay.data} t={t}
+    key={JSON.stringify([tenant, action, replay.data.cases.map(row => row.review_revision)])} />;
+}
+
+function CandidateReplayResults({ tenant, report, t }) {
+  const reviewable = report.cases.filter(row => row.after && row.review_revision);
+  const storageKey = row => "aletheia.replay-review.v1." + JSON.stringify([tenant, report.action, row.id, row.review_revision]);
+  function readFeedback() {
+    const records = {};
+    for (const row of reviewable) {
+      try {
+        const item = JSON.parse(localStorage.getItem(storageKey(row)));
+        if (!item || typeof item.reason !== "string" || !item.reason.trim() || !["met", "unmet", "unknown"].includes(item.reviewed_verdict)) continue;
+        if (item.decision === (item.reviewed_verdict === row.after.trigger_status ? "confirm" : "overturn")) records[row.id] = item;
+      } catch { /* A missing or unreadable record can be reviewed again. */ }
+    }
+    return records;
+  }
+  const [feedback, setFeedback] = useStateXS(readFeedback);
+  useEffectXS(() => {
+    function sync(event) {
+      if (!event.key || reviewable.some(row => event.key === storageKey(row))) setFeedback(readFeedback());
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [tenant, report]);
+  function save(row, item) {
+    try { localStorage.setItem(storageKey(row), JSON.stringify(item)); }
+    catch { return false; }
+    setFeedback(previous => ({ ...previous, [row.id]: item }));
+    return true;
+  }
+  function exportFeedback() {
+    const payload = {
+      schema_version: 1, tenant, action: report.action, baseline_condition: report.baseline_condition,
+      candidate_condition: report.candidate_condition,
+      cases: report.cases.filter(row => feedback[row.id]).map(row => ({ ...row, feedback: feedback[row.id] })),
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = report.action + "-review.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   const verdicts = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
   const checks = {
     state_check: t("Object state", "对象状态"), missing_in_snapshot: t("Relation absent", "快照中缺少关系"),
@@ -94,9 +177,16 @@ function CandidateReplayReport({ tenant, action, condition, t }) {
       {" · "}{t("Other actions", "其他动作")} {report.unaffected}
     </p>
     {Object.keys(report.baseline_failures).length > 0 && <p role="alert">{t("Baseline failures", "基线偏差")} · {Object.keys(report.baseline_failures).join(", ")}</p>}
+    {reviewable.length > 0 && <div className="row-flex" style={{ flexWrap: "wrap" }}>
+      <span role="status">{t("Reviewed in this browser", "此浏览器已审核")} {Object.keys(feedback).length}/{reviewable.length}</span>
+      <button type="button" className="btn sm" disabled={!Object.keys(feedback).length} onClick={exportFeedback}>
+        {t("Export feedback (JSON)", "导出审核意见（JSON）")}
+      </button>
+    </div>}
     {report.cases.map(row => <details key={row.id}>
       <summary>{row.subject_type} #{row.number} · {row.snapshot === "captured" ? t("Captured sample", "采集样本") : t("Field omitted", "字段缺失样本")}
         {" · "}{row.after ? verdicts[row.before.trigger_status] + " → " + verdicts[row.after.trigger_status] : t("Cannot evaluate", "无法评估")}
+        {feedback[row.id] && (" · " + (feedback[row.id].decision === "confirm" ? t("Confirmed", "已确认") : t("Overturned", "已推翻")))}
       </summary>
       <p>{row.question}</p>
       {row.before && <p>{t("Template reasons", "模板判定依据")} · {reasons(row.before)}</p>}
@@ -108,6 +198,8 @@ function CandidateReplayReport({ tenant, action, condition, t }) {
         ? row.before.evidence.map(edge => edge.user ? "@" + edge.user :
           "PR #" + edge.pull_request + " → Issue #" + edge.issue + (edge.source ? " · " + edge.source.text : "")).join(" / ")
         : t("No matching relation recorded", "未记录命中关系")}</p>}
+      {row.after && row.review_revision && <CaseFeedbackForm key={feedback[row.id]?.saved_at || "new"} saved={feedback[row.id]}
+        candidateVerdict={row.after.trigger_status} verdicts={verdicts} onSave={item => save(row, item)} t={t} />}
     </details>)}
   </>;
 }

@@ -57,6 +57,26 @@ class GitHubActionReplayTest(unittest.TestCase):
         self.assertEqual(rows["pr-field-omitted"]["after"]["deciding_checks"], ["present_in_snapshot"])
         self.assertEqual(report["baseline_condition"]["direction"], "lacks")
 
+    def test_review_revision_tracks_the_candidate_and_case_evidence(self):
+        proposal = {"action": "RequestIssueLinkForOrphanedPullRequest",
+                    "trigger_condition": {"edge_type": "CLOSES", "direction": "has", "target_type": "Issue"}}
+
+        def revisions(candidate):
+            return {row["id"]: row["review_revision"] for row in compare_candidate(candidate)["cases"]}
+
+        original = revisions(proposal)
+        reordered = {**proposal, "trigger_condition": dict(reversed(list(proposal["trigger_condition"].items())))}
+        self.assertEqual(original, revisions(reordered))
+        absence = {**proposal, "trigger_condition": {**proposal["trigger_condition"], "direction": "lacks"}}
+        self.assertTrue(all(value != original[key] for key, value in revisions(absence).items()))
+
+        rows = replay(proposal)
+        case = next(row for row in rows if row["id"] == "pr-closes-issue")
+        case["candidate"]["evidence"] = []
+        with patch("evals.github_action_replay.replay", return_value=rows):
+            updated = revisions(proposal)
+        self.assertEqual([key for key in original if updated[key] != original[key]], [case["id"]])
+
     def test_identical_candidate_and_an_unavailable_relation(self):
         proposal = {"action": "FlagUndocumentedIssueClosure",
                     "trigger_condition": {"edge_type": "CLOSES", "direction": "lacks", "target_type": "PullRequest"}}
@@ -66,6 +86,7 @@ class GitHubActionReplayTest(unittest.TestCase):
             report = compare_candidate(updated)
             self.assertEqual(report["counts"], {"changed": 0, "unchanged": 0, "blocked": 3})
             self.assertTrue(all(row["before"] and row["after"] is None and row["error"] for row in report["cases"]))
+            self.assertTrue(all("review_revision" not in row for row in report["cases"]))
 
     def test_malformed_candidate_is_rejected(self):
         for proposal in (None, {}, {"action": "Unknown", "trigger_condition": {}},
