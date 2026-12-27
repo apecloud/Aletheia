@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 import unittest
 from dataclasses import dataclass
@@ -178,6 +179,22 @@ class ServerApiContractTest(unittest.TestCase):
             self._request_json(path, method=method, body=body)
         payload = json.loads(ctx.exception.read().decode("utf-8"))
         return ctx.exception.code, payload
+
+    def test_browser_bootstrap_scripts_are_local_and_served(self):
+        with self.opener.open(self.base_url, timeout=5) as response:
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            sources = re.findall(r'<script\b[^>]*\bsrc="([^"]+)"', response.read().decode())
+        self.assertTrue(sources)
+        for src in sources:
+            with self.subTest(src=src):
+                self.assertRegex(src, r"^/(?!/)")
+                with self.opener.open(self.base_url + src, timeout=5) as response:
+                    self.assertIn("javascript", response.headers["Content-Type"])
+                    self.assertTrue(response.read())
+                    if src.startswith("/vendor/"):
+                        self.assertIn("immutable", response.headers["Cache-Control"])
+                    else:
+                        self.assertEqual(response.headers["Cache-Control"], "no-store")
 
     def test_tenants_route_returns_public_tenant_contract_without_private_db_urls(self):
         status, _headers, payload = self._request_json("/api/tenants")
