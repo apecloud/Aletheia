@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { clearReplayCondition, readReplayCondition, writeReplayCondition } = require("../web/app/replay-condition.js");
+const { readReplayCondition, writeReplayCondition } = require("../web/app/replay-condition.js");
 
 const spec = ["PullRequest", "CLOSES", "Issue"];
 const stored = { edge_type: "CLOSES", direction: "lacks", target_type: "Issue" };
@@ -21,13 +21,12 @@ test("malformed parameters fall back instead of submitting an invalid candidate"
   }
 });
 
-test("writing preserves review context and clearing removes only replay keys", () => {
+test("writing preserves review context and normalizes condition values", () => {
   const params = new URLSearchParams({ screen: "ontology", artifact: "action:demo" });
   writeReplayCondition(params, { edge_type: " CLOSES ", direction: "has", target_type: " Issue " });
   assert.deepEqual([...params.entries()], [
     ["screen", "ontology"], ["artifact", "action:demo"],
     ["replay_direction", "has"], ["replay_edge_type", "CLOSES"], ["replay_target_type", "Issue"],
   ]);
-  clearReplayCondition(params);
-  assert.deepEqual([...params.entries()], [["screen", "ontology"], ["artifact", "action:demo"]]);
+  assert.equal(readReplayCondition(params, spec, stored).submitted, true);
 });

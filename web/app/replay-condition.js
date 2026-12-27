@@ -33,11 +33,6 @@ function writeReplayCondition(params, condition) {
   return params;
 }
 
-function clearReplayCondition(params) {
-  for (const key of ["replay_direction", "replay_edge_type", "replay_target_type"]) params.delete(key);
-  return params;
-}
-
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { clearReplayCondition, normalizedReplayCondition, readReplayCondition, writeReplayCondition };
+  module.exports = { normalizedReplayCondition, readReplayCondition, writeReplayCondition };
 }
