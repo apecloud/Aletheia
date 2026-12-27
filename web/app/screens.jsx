@@ -283,7 +283,8 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const objects = list.data?.objects || [];
   function matches(obj, search, evidence) {
     const term = search.trim().toLowerCase();
-    const matchesFilter = !evidence || obj.missing_in_snapshot === evidence || ("trigger:" + obj.trigger_status) === evidence;
+    const matchesFilter = !evidence || obj.missing_in_snapshot === evidence || ("trigger:" + obj.trigger_status) === evidence
+      || (evidence.startsWith("source:") && obj.closing_source_counts?.[evidence.slice(7)] > 0);
     return matchesFilter &&
       (!term || ("#" + obj.number).includes(term) || (obj.title || "").toLowerCase().includes(term));
   }
@@ -296,6 +297,10 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const result = preview.data?.number === Number(number) && !preview.error ? preview.data : null;
   const isAssignment = relation === "ASSIGNED_TO";
   const isClosing = relation === "CLOSES";
+  const sourceFilter = isClosing && evidenceFilter.startsWith("source:") ? evidenceFilter.slice(7) : "";
+  const closingEdges = isClosing && result
+    ? result.evidence.filter(edge => !sourceFilter || (edge.source ? "quoted" : "missing") === sourceFilter)
+    : [];
   const reverseType = subjectType === "PullRequest" ? "Issue" : "PullRequest";
   const reverseArtifact = Object.keys(githubPreviewSpecs).find(key =>
     githubPreviewSpecs[key][0] === reverseType && githubPreviewSpecs[key][1] === "CLOSES"
@@ -357,11 +362,18 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
             <option value="met">{t("No relation recorded", "快照中未记录关系")}</option>
             <option value="unknown">{t("Insufficient evidence", "证据不足")}</option>
           </optgroup>
+          {isClosing && <optgroup label={t("Closing phrase", "关闭原句")}>
+            <option value="source:missing">{t("Closing phrase missing", "缺少关闭原句")}</option>
+            <option value="source:quoted">{t("Closing phrase available", "可核对关闭原句")}</option>
+          </optgroup>}
         </select>
         {(query || evidenceFilter) && <button type="button" className="btn sm" onClick={() => updateFilters("", "")}>
           {t("Clear filters", "清除筛选")}
         </button>}
       </div>
+      {sourceFilter && list.data && <p role="status">
+        {t("Matching CLOSES relations", "符合筛选的 CLOSES 关系")} · {visible.reduce((sum, obj) => sum + obj.closing_source_counts[sourceFilter], 0)}
+      </p>}
       <label>{t("Snapshot object", "快照对象")} {list.data && <span className="ct">{visible.length} / {objects.length}</span>}
         <select className="input" value={number} onChange={event => onSelect(event.target.value, impact ? "changed" : "")}>
           <option value="">{list.data && !visible.length ? t("No matching objects", "没有匹配对象") : t("Select", "请选择") + " " + subjectType}</option>
@@ -457,7 +469,8 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
               <dd>{labels[result.missing_before_merge]} · {t("Request times are unavailable", "快照没有请求时间")}</dd>
             </>}
           </dl>
-          {isClosing ? result.evidence.map(edge => (
+          {sourceFilter && <p>{t("Matching relations on this object", "此对象符合筛选的关系")} · {closingEdges.length} / {result.evidence.length}</p>}
+          {isClosing ? closingEdges.map(edge => (
             <div key={edge.pull_request + "-" + edge.issue}>
               <a href={"https://github.com/apecloud/kubeblocks/pull/" + edge.pull_request}>PR #{edge.pull_request}</a>
               {" → CLOSES → "}
@@ -587,10 +600,12 @@ function Ontology({ data, tenant, language }) {
     const params = new URLSearchParams(location.search);
     const number = params.get("snapshot_number") || "";
     const evidence = params.get("snapshot_filter") || "";
-    return { tenant: params.get("tenant"), artifact: params.get("artifact"),
+    const artifact = params.get("artifact");
+    const sourceFilter = githubPreviewSpecs[artifact]?.[1] === "CLOSES" && /^source:(missing|quoted)$/.test(evidence);
+    return { tenant: params.get("tenant"), artifact,
       number: /^[1-9][0-9]*$/.test(number) ? number : "",
       impact: params.get("snapshot_impact") || "",
-      filters: { query: params.get("snapshot_query") || "", evidence: /^(trigger:)?(met|unmet|unknown)$/.test(evidence) ? evidence : "" } };
+      filters: { query: params.get("snapshot_query") || "", evidence: sourceFilter || /^(trigger:)?(met|unmet|unknown)$/.test(evidence) ? evidence : "" } };
   });
   const currentSnapshot = snapshot.tenant === tenantId && snapshot.artifact === canonicalKey ? snapshot : null;
   const snapshotNumber = currentSnapshot?.number || "";

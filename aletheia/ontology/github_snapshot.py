@@ -145,29 +145,43 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
     incoming = relation == "CLOSES" and not is_pr
     if incoming:
         prs = json.loads((directory / SUBJECT_FILES["PullRequest"]).read_text())
-        sources = defaultdict(set)
+        incoming_sources = defaultdict(dict)
         complete = True
         for pr in prs:
             targets, row_complete = _outgoing_targets(pr, relation)
             complete = complete and row_complete
+            if number is not None and number not in targets:
+                continue
+            phrases = _closing_sources(pr) if targets else {}
             for issue in targets:
-                sources[issue].add(pr["number"])
+                incoming_sources[issue][pr["number"]] = phrases.get(issue)
+
+    def sources_for(row):
+        if incoming:
+            return incoming_sources.get(row["number"], {})
+        return _closing_sources(row)
 
     def evidence_for(row):
         if incoming:
-            return sorted(sources.get(row["number"], ())), complete
+            return sorted(sources_for(row)), complete
         return _outgoing_targets(row, relation)
 
     if number is None:
         objects = []
         for row in subjects:
-            missing = _absence(*evidence_for(row))
+            neighbors, readable = evidence_for(row)
+            missing = _absence(neighbors, readable)
             checks = _trigger_checks(row, relation, is_pr, missing)
-            objects.append({
+            item = {
                 "number": row["number"], "title": row.get("title"),
                 "missing_in_snapshot": missing, "trigger_status": checks["trigger_status"],
                 "when_present_status": checks["when_present_status"],
-            })
+            }
+            if relation == "CLOSES":
+                sources = sources_for(row) if neighbors else {}
+                quoted = sum(bool(sources.get(other)) for other in neighbors)
+                item["closing_source_counts"] = {"quoted": quoted, "missing": len(neighbors) - quoted}
+            objects.append(item)
         return {"objects": objects}
     subject = next((row for row in subjects if row["number"] == number), None)
     if subject is None:
@@ -190,14 +204,12 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
 
     result["checked_prs"] = result["checked_records"]
     evidence = []
-    pr_rows = {pr["number"]: pr for pr in prs} if incoming else {}
-    outgoing_sources = {} if incoming else _closing_sources(subject)
+    sources = sources_for(subject)
     for other in neighbors:
         pr_number, issue = (other, number) if incoming else (number, other)
-        sources = _closing_sources(pr_rows[pr_number]) if incoming else outgoing_sources
         edge = {"pull_request": pr_number, "issue": issue}
-        if issue in sources:
-            edge["source"] = sources[issue]
+        if sources.get(other):
+            edge["source"] = sources[other]
         evidence.append(edge)
     result["evidence"] = evidence
     return result

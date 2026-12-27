@@ -49,6 +49,24 @@ class GitHubClosesPreviewTest(unittest.TestCase):
         self.write_prs()
         self.assertEqual(self.preview("Issue", 3)["evidence"][0]["source"], {"field": "title", "text": "Fixed #3"})
 
+    def test_source_counts_match_recorded_edges_in_each_direction(self):
+        self.prs[0].update(title="Closes #4; fixes #99", closes_issue_numbers=[3, 4, 4, None])
+        self.prs.append({"number": 5, "title": "Resolved #3", "closes_issue_numbers": [3]})
+        self.write_prs()
+        for kind, expected in (
+            ("PullRequest", {1: (1, 1), 2: (0, 0), 5: (1, 0)}),
+            ("Issue", {3: (1, 1), 4: (1, 0)}),
+        ):
+            for row in self.preview(kind)["objects"]:
+                with self.subTest(kind=kind, number=row["number"]):
+                    quoted, missing = expected[row["number"]]
+                    self.assertEqual(row["closing_source_counts"], {"quoted": quoted, "missing": missing})
+                    edges = self.preview(kind, row["number"])["evidence"]
+                    self.assertEqual(sum("source" in edge for edge in edges), quoted)
+                    self.assertEqual(len(edges), quoted + missing)
+        rows = snapshot_preview("ASSIGNED_TO", "Issue", directory=self.directory)["objects"]
+        self.assertTrue(all("closing_source_counts" not in row for row in rows))
+
     def test_export_retains_a_phrase_beyond_the_excerpt(self):
         from scripts.fetch_kubeblocks_github_data import simplify_pr
 
