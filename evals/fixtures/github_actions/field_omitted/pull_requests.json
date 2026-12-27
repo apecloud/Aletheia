@@ -1,0 +1,21 @@
+[
+  {
+    "number": 10819,
+    "title": "fix(dataprotection): ignore target PVC deletion during restore",
+    "state": "closed",
+    "merged_at": "2026-08-31T07:13:08Z",
+    "requested_reviewers": [
+      {
+        "login": "ldming",
+        "id": 726412,
+        "type": "User"
+      },
+      {
+        "login": "wangyelei",
+        "id": 29418692,
+        "type": "User"
+      }
+    ],
+    "body_excerpt": "## Problem\n\nA target PVC deletion is not a restore cancellation signal. VolumePopulator must not introduce a separate cleanup, wait, condition, event, or requeue path based on `DeletionTimestamp`.\n\n## Changes\n\n- remove the target-PVC-deleting cleanup path introduced in #10630\n- remove deletion-specific PVC condition, reason, warning event, and requeue behavior\n- process a target PVC retained by the DP finalizer through the ordinary restore state machine, regardless of `DeletionTimestamp`\n- prese"
+  }
+]

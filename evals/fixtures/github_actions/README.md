@@ -1,0 +1,20 @@
+# KubeBlocks GitHub competency questions
+
+`cases.json` freezes the business question, action name, subject, scope and expected answer for each case. The answer includes the relation predicate, traversal direction, typed graph neighbor IDs, matched evidence, per-condition results and aggregate verdict. `direction: lacks` describes the predicate. `edge_direction: incoming` or `outgoing` describes traversal from the selected object.
+
+| Scope | Input and interpretation |
+| --- | --- |
+| `captured` | Selected fields from five real PRs and five issues in the local `apecloud/kubeblocks` export. The user list contains referenced reviewers and assignees. The commit list is empty. An inverse query scans these five PRs. The full application snapshot can have additional neighbors. |
+| `field_omitted` | A deliberate fault injection derived from PR #10819 and issue #10796. The PR's `closes_issue_numbers` field was removed. Its one-record inverse scan exercises incomplete extraction. |
+
+PR #10822 names #10816 in its captured body. The inverse case expects #10818, #10820 and #10822, with evidence from each PR. In the captured fixture, PR #10819 has a readable empty list. In the fault-injection fixture the same PR has no such field. Both fixtures lack complete historical coverage, and the reviewer list has no request timestamps.
+
+Run `python -m evals.github_action_replay --json` for the per-case report, or `python -m unittest tests.test_github_action_replay` to also run the mutation checks. The replay reads the committed fixtures, invokes the importer's in-memory graph builder and the review API's snapshot evaluator, and requires no database, GitHub credentials or model service.
+
+To open the same fixture in the existing review UI, start the API server in a configured Aletheia environment with an approved KubeBlocks `CLOSES` link definition:
+
+```bash
+python -m aletheia.interfaces.api.server --host 127.0.0.1 --port 8784 --disable-continuous-enrichment-scheduler --github-snapshot-dir evals/fixtures/github_actions/captured
+```
+
+Use tenant `kubeblocks-github-v1`, action `RequestIssueLinkForOrphanedPullRequest`, and PR #10822. Follow the evidence to issue #10816 and inspect its incoming PRs. For the incomplete-field demonstration, start the server on port 8785 with directory `evals/fixtures/github_actions/field_omitted` and select PR #10819. The API continues to check the tenant and approved link signature before reading the selected snapshot.
