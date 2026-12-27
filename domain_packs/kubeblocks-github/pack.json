@@ -1,0 +1,53 @@
+{
+  "manifest_version": 1,
+  "id": "kubeblocks-github",
+  "display_name": "KubeBlocks GitHub Activity",
+  "tenant_id": "kubeblocks-github-v1",
+  "graph_space": "kubeblocks_kg",
+  "source": {
+    "kind": "github_snapshot",
+    "repository": "apecloud/kubeblocks",
+    "snapshot_sets": {
+      "captured": {
+        "path": "snapshots/captured",
+        "scope": "five real pull requests and five real issues"
+      },
+      "field_omitted": {
+        "path": "snapshots/field_omitted",
+        "scope": "fault-injected snapshot with one relation field omitted"
+      }
+    }
+  },
+  "schema": {
+    "node_types": {
+      "Repository": ["name"],
+      "Issue": ["number", "title", "state", "created_at", "closed_at"],
+      "PullRequest": ["number", "title", "state", "created_at", "closed_at", "merged_at", "base_ref"],
+      "Commit": ["sha", "message", "authored_at"],
+      "User": ["login"],
+      "Label": ["name"],
+      "File": ["file_path"]
+    },
+    "edge_types": {
+      "AUTHORED": {"domain": ["User"], "range": ["Issue", "PullRequest", "Commit"]},
+      "CLOSES": {"domain": ["PullRequest"], "range": ["Issue"]},
+      "MERGES": {"domain": ["PullRequest"], "range": ["Commit"]},
+      "PARENT_COMMIT": {"domain": ["Commit"], "range": ["Commit"]},
+      "LABELED_WITH": {"domain": ["Issue", "PullRequest"], "range": ["Label"]},
+      "ASSIGNED_TO": {"domain": ["Issue", "PullRequest"], "range": ["User"]},
+      "REVIEW_REQUESTED": {"domain": ["PullRequest"], "range": ["User"]},
+      "TOUCHES": {"domain": ["Commit"], "range": ["File"]},
+      "BELONGS_TO": {"domain": ["Issue", "PullRequest", "Commit"], "range": ["Repository"]}
+    }
+  },
+  "runtime": {
+    "snapshot_evaluator": "aletheia.ontology.github_snapshot:snapshot_preview",
+    "graph_builder": "scripts.import_kubeblocks_github_dataset:build_graph",
+    "id_functions": {
+      "Issue": "scripts.import_kubeblocks_github_dataset:issue_id",
+      "PullRequest": "scripts.import_kubeblocks_github_dataset:pr_id"
+    }
+  },
+  "actions": "actions.json",
+  "competency_questions": "competency_questions.json"
+}

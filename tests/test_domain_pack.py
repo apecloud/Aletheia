@@ -1,0 +1,60 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
+from scripts.import_kubeblocks_github_dataset import DEFAULT_REPO_SLUG, DEFAULT_TENANT_ID, EDGE_TYPES, NODE_TYPES
+
+
+class DomainPackContractTest(unittest.TestCase):
+    def test_kubeblocks_pack_is_complete(self):
+        pack = load_domain_pack("kubeblocks-github")
+        self.assertEqual(pack.tenant_id, "kubeblocks-github-v1")
+        self.assertEqual(len(pack.actions), 9)
+        self.assertEqual(len(pack.competency_questions), 12)
+        self.assertEqual(pack.snapshot_names(), ["captured", "field_omitted"])
+        self.assertIn("CLOSES", pack.edge_types)
+        self.assertEqual(DEFAULT_TENANT_ID, pack.tenant_id)
+        self.assertEqual(DEFAULT_REPO_SLUG, pack.manifest["source"]["repository"])
+        self.assertEqual(NODE_TYPES, pack.manifest["schema"]["node_types"])
+        self.assertEqual(EDGE_TYPES, {
+            name: (definition["domain"], definition["range"])
+            for name, definition in pack.edge_types.items()
+        })
+
+    def test_listing_and_validation_entrypoints(self):
+        packs = list_domain_packs()
+        self.assertEqual([pack.id for pack in packs], ["kubeblocks-github"])
+        self.assertEqual(packs[0].summary()["competency_question_count"], 12)
+
+    def test_unknown_pack_is_rejected(self):
+        with self.assertRaises(DomainPackError):
+            load_domain_pack("does-not-exist")
+
+    def test_snapshot_paths_cannot_escape_the_pack(self):
+        pack = load_domain_pack("kubeblocks-github")
+        with self.assertRaises(DomainPackError):
+            pack.resolve("../pack.json")
+
+    def test_inconsistent_action_relation_is_rejected(self):
+        pack = load_domain_pack("kubeblocks-github")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            copied = root / pack.id
+            copied.mkdir()
+            manifest = json.loads((pack.path / "pack.json").read_text())
+            actions = json.loads((pack.path / "actions.json").read_text())
+            questions = json.loads((pack.path / "competency_questions.json").read_text())
+            actions[2]["trigger_condition"]["edge_type"] = "DOES_NOT_EXIST"
+            (copied / "pack.json").write_text(json.dumps(manifest))
+            (copied / "actions.json").write_text(json.dumps(actions))
+            (copied / "competency_questions.json").write_text(json.dumps(questions))
+            for name in pack.snapshot_names():
+                source = pack.snapshot_path(name)
+                destination = copied / "snapshots" / name
+                destination.mkdir(parents=True)
+                for filename in source.iterdir():
+                    destination.joinpath(filename.name).write_bytes(filename.read_bytes())
+            with self.assertRaises(DomainPackError):
+                load_domain_pack(pack.id, root)
