@@ -8,6 +8,8 @@
     "number": 10822,
     "expected": {
       "trigger_condition": {
+        "subject_type": "PullRequest",
+        "edge_orientation": "outgoing",
         "edge_type": "CLOSES",
         "direction": "lacks",
         "target_type": "Issue"
@@ -44,9 +46,11 @@
     "number": 10816,
     "expected": {
       "trigger_condition": {
+        "subject_type": "Issue",
+        "edge_orientation": "incoming",
         "edge_type": "CLOSES",
         "direction": "lacks",
-        "target_type": "PullRequest"
+        "target_type": "Issue"
       },
       "edge_direction": "incoming",
       "checked_records": 5,
@@ -98,6 +102,8 @@
     "number": 10819,
     "expected": {
       "trigger_condition": {
+        "subject_type": "PullRequest",
+        "edge_orientation": "outgoing",
         "edge_type": "CLOSES",
         "direction": "lacks",
         "target_type": "Issue"
@@ -123,6 +129,8 @@
     "number": 10806,
     "expected": {
       "trigger_condition": {
+        "subject_type": "PullRequest",
+        "edge_orientation": "outgoing",
         "edge_type": "CLOSES",
         "direction": "lacks",
         "target_type": "Issue"
@@ -148,9 +156,11 @@
     "number": 10796,
     "expected": {
       "trigger_condition": {
+        "subject_type": "Issue",
+        "edge_orientation": "incoming",
         "edge_type": "CLOSES",
         "direction": "lacks",
-        "target_type": "PullRequest"
+        "target_type": "Issue"
       },
       "edge_direction": "incoming",
       "checked_records": 5,
@@ -173,6 +183,8 @@
     "number": 10819,
     "expected": {
       "trigger_condition": {
+        "subject_type": "PullRequest",
+        "edge_orientation": "outgoing",
         "edge_type": "CLOSES",
         "direction": "lacks",
         "target_type": "Issue"
@@ -198,9 +210,11 @@
     "number": 10796,
     "expected": {
       "trigger_condition": {
+        "subject_type": "Issue",
+        "edge_orientation": "incoming",
         "edge_type": "CLOSES",
         "direction": "lacks",
-        "target_type": "PullRequest"
+        "target_type": "Issue"
       },
       "edge_direction": "incoming",
       "checked_records": 1,
@@ -223,6 +237,8 @@
     "number": 10822,
     "expected": {
       "trigger_condition": {
+        "subject_type": "PullRequest",
+        "edge_orientation": "outgoing",
         "edge_type": "REVIEW_REQUESTED",
         "direction": "lacks",
         "target_type": "User"
@@ -249,6 +265,8 @@
     "number": 10819,
     "expected": {
       "trigger_condition": {
+        "subject_type": "PullRequest",
+        "edge_orientation": "outgoing",
         "edge_type": "REVIEW_REQUESTED",
         "direction": "lacks",
         "target_type": "User"
@@ -285,6 +303,8 @@
     "number": 10596,
     "expected": {
       "trigger_condition": {
+        "subject_type": "Issue",
+        "edge_orientation": "outgoing",
         "edge_type": "ASSIGNED_TO",
         "direction": "lacks",
         "target_type": "User"
@@ -312,6 +332,8 @@
     "number": 10813,
     "expected": {
       "trigger_condition": {
+        "subject_type": "Issue",
+        "edge_orientation": "outgoing",
         "edge_type": "ASSIGNED_TO",
         "direction": "lacks",
         "target_type": "User"
@@ -349,6 +371,8 @@
     "number": 10829,
     "expected": {
       "trigger_condition": {
+        "subject_type": "Issue",
+        "edge_orientation": "outgoing",
         "edge_type": "ASSIGNED_TO",
         "direction": "lacks",
         "target_type": "User"

@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 from sqlalchemy import bindparam, create_engine, text
 from aletheia.core.tenant_registry import TenantRegistry
 from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
-from aletheia.ontology.github_snapshot import RELATIONS, SNAPSHOT_DIR, snapshot_preview
+from aletheia.ontology.github_snapshot import RELATIONS, SNAPSHOT_DIR, action_trial, snapshot_preview
 from aletheia.interfaces.api.helpers import DB_URL, SOURCE_DB_URL, STATIC_ROOT
 from aletheia.interfaces.api.http_server import LocalThreadingHTTPServer
 from aletheia.interfaces.api.repositories.review import ReviewRepository
@@ -55,6 +55,48 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
             self._send_json({"tenant": tenant.public_dict(), "packs": packs})
             return
         if parsed.path.startswith("/api/domain-packs/"):
+            remainder = unquote(parsed.path.removeprefix("/api/domain-packs/").strip("/"))
+            parts = remainder.split("/")
+            if len(parts) == 4 and parts[1] == "actions" and parts[3] == "trial":
+                pack_id, action_name = parts[0], parts[2]
+                try:
+                    pack = load_domain_pack(pack_id)
+                except (DomainPackError, OSError) as exc:
+                    self._send_error(HTTPStatus.NOT_FOUND, str(exc))
+                    return
+                if pack.tenant_id != tenant.tenant_id:
+                    self._send_error(HTTPStatus.NOT_FOUND, "Domain pack is not available for this tenant.")
+                    return
+                query = parse_qs(parsed.query)
+                relation = (pack.action(action_name) or {}).get("trigger_condition", {}).get("edge_type")
+                if relation:
+                    source, target = pack.edge_types[relation]["domain"], pack.edge_types[relation]["range"]
+                    edge = self.repository.get_artifact(tenant, f"link:{relation.lower()}") or {}
+                    definition = edge.get("payload") or {}
+                    if (edge.get("status") != "approved" or not set(source or []) & set(definition.get("domain") or [])
+                            or not set(target or []) & set(definition.get("range") or [])):
+                        self._send_error(HTTPStatus.CONFLICT, f"An approved {source[0]} → {relation} → {target[0]} definition is required.")
+                        return
+                try:
+                    number = int(query["number"][0]) if query.get("number", [""])[0] else None
+                    trial = action_trial(
+                        pack,
+                        action_name,
+                        subject_type=query.get("type", [None])[0],
+                        number=number,
+                        snapshot_set=query.get("snapshot", [None])[0],
+                    )
+                except DomainPackError as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                except LookupError as exc:
+                    self._send_error(HTTPStatus.NOT_FOUND, str(exc))
+                    return
+                except (OSError, ValueError) as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                self._send_json({"tenant": tenant.public_dict(), **trial})
+                return
             pack_id = unquote(parsed.path.removeprefix("/api/domain-packs/").strip("/"))
             try:
                 pack = load_domain_pack(pack_id)
@@ -80,7 +122,8 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
             query = parse_qs(parsed.query)
             proposal = {
                 "action": query.get("action", [""])[0],
-                "trigger_condition": {k: query.get(k, [""])[0] for k in ("edge_type", "direction", "target_type")},
+                "trigger_condition": {k: query.get(k, [""])[0] for k in (
+                    "subject_type", "edge_orientation", "edge_type", "direction", "target_type")},
             }
             try:
                 report = compare_candidate(proposal)

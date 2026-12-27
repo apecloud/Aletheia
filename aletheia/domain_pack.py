@@ -54,6 +54,9 @@ class DomainPack:
     def snapshot_names(self) -> list[str]:
         return list(self.manifest["source"]["snapshot_sets"])
 
+    def action(self, name: str) -> dict[str, Any] | None:
+        return next((action for action in self.actions if action["name"] == name), None)
+
     def summary(self) -> dict[str, Any]:
         return {
             "id": self.id,
@@ -146,11 +149,23 @@ def _validate_actions(pack: DomainPack, actions: Any) -> list[dict[str, Any]]:
         condition = action.get("trigger_condition")
         if condition is not None:
             _require(isinstance(condition, dict), f"Action {name!r} trigger_condition must be an object.")
-            _require(set(condition) == {"edge_type", "direction", "target_type"}, f"Action {name!r} trigger_condition requires exactly edge_type, direction and target_type.")
+            required_condition_fields = {"subject_type", "edge_orientation", "edge_type", "direction", "target_type"}
+            _require(
+                set(condition) == required_condition_fields,
+                f"Action {name!r} trigger_condition requires exactly {sorted(required_condition_fields)}.",
+            )
+            _require(condition["subject_type"] in action["applies_to"], f"Action {name!r} subject is outside applies_to.")
+            _require(condition["edge_orientation"] in ("incoming", "outgoing"), f"Action {name!r} edge_orientation must be incoming or outgoing.")
             relation = condition["edge_type"]
             _require(relation in pack.edge_types, f"Action {name!r} uses unknown relation {relation!r}.")
-            allowed_types = set(pack.edge_types[relation]["domain"]) | set(pack.edge_types[relation]["range"])
-            _require(condition["target_type"] in allowed_types, f"Action {name!r} uses an unknown target type.")
+            domain_types = set(pack.edge_types[relation]["domain"])
+            range_types = set(pack.edge_types[relation]["range"])
+            if condition["edge_orientation"] == "outgoing":
+                _require(condition["subject_type"] in domain_types, f"Action {name!r} uses {relation!r} from an invalid subject type.")
+                _require(condition["target_type"] in range_types, f"Action {name!r} uses {relation!r} to an invalid target type.")
+            else:
+                _require(condition["subject_type"] in range_types, f"Action {name!r} uses incoming {relation!r} on an invalid subject type.")
+                _require(condition["target_type"] in range_types, f"Action {name!r} uses incoming {relation!r} to an invalid target type.")
             _require(condition["direction"] in ("has", "lacks"), f"Action {name!r} direction must be has or lacks.")
     return actions
 

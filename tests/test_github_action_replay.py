@@ -44,7 +44,8 @@ class GitHubActionReplayTest(unittest.TestCase):
 
     def test_compare_candidate_uses_same_evidence_and_retains_unknown(self):
         proposal = {"action": "RequestIssueLinkForOrphanedPullRequest",
-                    "trigger_condition": {"edge_type": "CLOSES", "direction": "has", "target_type": "Issue"}}
+                    "trigger_condition": {"subject_type": "PullRequest", "edge_orientation": "outgoing",
+                                          "edge_type": "CLOSES", "direction": "has", "target_type": "Issue"}}
         report = compare_candidate(proposal)
         self.assertEqual(report["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
         self.assertEqual((report["total"], report["unaffected"], report["baseline_failures"]), (12, 8, {}))
@@ -59,7 +60,8 @@ class GitHubActionReplayTest(unittest.TestCase):
 
     def test_review_revision_tracks_the_candidate_and_case_evidence(self):
         proposal = {"action": "RequestIssueLinkForOrphanedPullRequest",
-                    "trigger_condition": {"edge_type": "CLOSES", "direction": "has", "target_type": "Issue"}}
+                    "trigger_condition": {"subject_type": "PullRequest", "edge_orientation": "outgoing",
+                                          "edge_type": "CLOSES", "direction": "has", "target_type": "Issue"}}
 
         def revisions(candidate):
             return {row["id"]: row["review_revision"] for row in compare_candidate(candidate)["cases"]}
@@ -79,9 +81,10 @@ class GitHubActionReplayTest(unittest.TestCase):
 
     def test_identical_candidate_and_an_unavailable_relation(self):
         proposal = {"action": "FlagUndocumentedIssueClosure",
-                    "trigger_condition": {"edge_type": "CLOSES", "direction": "lacks", "target_type": "PullRequest"}}
+                    "trigger_condition": {"subject_type": "Issue", "edge_orientation": "incoming",
+                                          "edge_type": "CLOSES", "direction": "lacks", "target_type": "Issue"}}
         self.assertEqual(compare_candidate(proposal)["counts"], {"changed": 0, "unchanged": 3, "blocked": 0})
-        for override in ({"edge_type": "RESOLVES"}, {"target_type": "User"}):
+        for override in ({"edge_type": "RESOLVES"}, {"target_type": "User"}, {"edge_orientation": "outgoing"}):
             updated = {**proposal, "trigger_condition": {**proposal["trigger_condition"], **override}}
             report = compare_candidate(updated)
             self.assertEqual(report["counts"], {"changed": 0, "unchanged": 0, "blocked": 3})
@@ -96,10 +99,12 @@ class GitHubActionReplayTest(unittest.TestCase):
 
     def test_candidate_names_and_conditions_are_normalized(self):
         proposal = {"action": " RequestIssueLinkForOrphanedPullRequest ",
-                    "trigger_condition": {"edge_type": " CLOSES ", "direction": " has ",
+                    "trigger_condition": {"subject_type": " PullRequest ", "edge_orientation": " outgoing ",
+                                          "edge_type": " CLOSES ", "direction": " has ",
                                           "target_type": " Issue "}}
         report = compare_candidate(proposal)
         self.assertEqual(report["action"], "RequestIssueLinkForOrphanedPullRequest")
-        self.assertEqual(report["candidate_condition"], {"edge_type": "CLOSES", "direction": "has",
+        self.assertEqual(report["candidate_condition"], {"subject_type": "PullRequest", "edge_orientation": "outgoing",
+                                                         "edge_type": "CLOSES", "direction": "has",
                                                          "target_type": "Issue"})
         self.assertEqual(report["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
