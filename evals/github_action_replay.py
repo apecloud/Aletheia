@@ -38,7 +38,9 @@ def observe(case, action, graph, directory):
 
     preview = snapshot_preview(relation, subject, number, directory)
     verdict = {"lacks": "trigger_status", "has": "when_present_status"}[condition["direction"]]
+    deciding = "deciding_checks" if condition["direction"] == "lacks" else "when_present_deciding_checks"
     return {
+        "deciding_checks": preview[deciding],
         "trigger_condition": dict(condition),
         "edge_direction": preview["edge_direction"],
         "checked_records": preview["checked_records"],
@@ -49,7 +51,7 @@ def observe(case, action, graph, directory):
     }
 
 
-def replay():
+def replay(candidate=None):
     cases = json.loads((FIXTURES / "cases.json").read_text())
     actions = {action["name"]: action for action in ACTIONS}
     graphs = {}
@@ -66,14 +68,77 @@ def replay():
         except (ValueError, OSError, LookupError) as exc:
             actual = None
             differences = {"evaluation": {"expected": expected, "error": str(exc)}}
-        results.append({**case, "actual": actual, "differences": differences})
+        row = {**case, "actual": actual, "differences": differences}
+        if candidate and case["action"] == candidate["action"]:
+            condition = candidate["trigger_condition"]
+            if differences:
+                row["error"] = "Baseline differs from the fixed answer; review the baseline first."
+            elif any(condition[key] != actual["trigger_condition"][key] for key in ("edge_type", "target_type")):
+                row["error"] = "No validated snapshot evaluator for the proposed relation and target type."
+            else:
+                proposed = {**actions[case["action"]], "trigger_condition": condition}
+                row["candidate"] = observe(case, proposed, graphs[directory], directory)
+        results.append(row)
     return results
 
+
+
+def compare_candidate(proposal):
+    if not isinstance(proposal, dict) or set(proposal) != {"action", "trigger_condition"}:
+        raise ValueError("Provide one action name and its complete trigger_condition.")
+    action = next((a for a in ACTIONS if a["name"] == proposal["action"] and a.get("trigger_condition")), None)
+    if not action:
+        raise ValueError("Choose a GitHub action covered by the fixed competency questions.")
+    condition = proposal["trigger_condition"]
+    if not isinstance(condition, dict) or set(condition) != {"direction", "edge_type", "target_type"}:
+        raise ValueError("trigger_condition requires direction, edge_type and target_type.")
+    if not all(isinstance(value, str) and value.strip() for value in condition.values()):
+        raise ValueError("All trigger_condition fields must be nonempty strings.")
+    if condition["direction"] not in ("has", "lacks"):
+        raise ValueError("direction must be has or lacks.")
+
+    results = replay(proposal)
+    cases = []
+    for row in results:
+        if row["action"] != action["name"]:
+            continue
+        before, after = row["actual"], row.get("candidate")
+        status = "blocked" if after is None else (
+            "changed" if before["trigger_status"] != after["trigger_status"] else "unchanged")
+        cases.append({
+            "id": row["id"], "question": row["question"], "snapshot": row["snapshot"],
+            "subject_type": row["subject_type"], "number": row["number"], "status": status,
+            "before": before, "after": after, "error": row.get("error"),
+        })
+    return {
+        "action": action["name"], "baseline_condition": action["trigger_condition"], "candidate_condition": condition,
+        "total": len(results), "unaffected": len(results) - len(cases),
+        "baseline_failures": {r["id"]: r["differences"] for r in results if r["differences"]},
+        "counts": {status: sum(c["status"] == status for c in cases) for status in ("changed", "unchanged", "blocked")},
+        "cases": cases,
+    }
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="include each question, scope, expected and actual evidence")
+    parser.add_argument("--candidate", type=Path, help="compare one proposed action condition with its template")
     args = parser.parse_args()
+    if args.candidate:
+        try:
+            report = compare_candidate(json.loads(args.candidate.read_text()))
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            for row in report["cases"]:
+                before, after = row["before"], row["after"]
+                detail = row["error"] or f"{before['trigger_status']} → {after['trigger_status']} ({', '.join(after['deciding_checks'])})"
+                print(f"{row['status'].upper()}  {row['id']} [{row['snapshot']}]  {row['question']}  {detail}")
+            print(f"{report['counts']} · {report['unaffected']} outside this action")
+            for case, diff in report["baseline_failures"].items():
+                print(f"BASELINE FAIL  {case}  {json.dumps(diff, ensure_ascii=False)}")
+        return int(bool(report["counts"]["blocked"] or report["baseline_failures"]))
     results = replay()
     passed = sum(not result["differences"] for result in results)
     if args.json:

@@ -199,6 +199,18 @@ class ServerApiContractTest(unittest.TestCase):
                     else:
                         self.assertEqual(response.headers["Cache-Control"], "no-store")
 
+    def test_candidate_replay_is_read_only_and_tenant_scoped(self):
+        path = "/api/ontology/github-action-replay"
+        self.assertEqual(self._request_error(path + "?tenant=tenant-a")[0], HTTPStatus.NOT_FOUND)
+        tenant = "kubeblocks-github-v1"
+        self.review_repository.tenant_registry.tenant = FakeTenant(tenant_id=tenant)
+        query = urlencode({"tenant": tenant, "action": "RequestIssueLinkForOrphanedPullRequest",
+                           "direction": "has", "edge_type": "CLOSES", "target_type": "Issue"})
+        status, _, report = self._request_json(path + "?" + query)
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(report["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
+        self.assertEqual(self._request_error(path + "?tenant=" + tenant)[0], HTTPStatus.BAD_REQUEST)
+
     def test_github_closes_preview_checks_approval_and_directed_endpoints(self):
         tenant_id = "kubeblocks-github-v1"
         self.review_repository.tenant_registry.tenant = FakeTenant(tenant_id=tenant_id)
