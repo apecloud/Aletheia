@@ -41,8 +41,7 @@ function initialAppLanguage() {
 function sanitizeAppUrlForScreen(url, screen) {
   if (!url || !url.searchParams) return url;
   if (screen !== "ontology") {
-    url.searchParams.delete("snapshot_number");
-    url.searchParams.delete("snapshot_impact");
+    clearSnapshotParams(url);
   }
   if (screen === "graph") {
     [
@@ -163,8 +162,7 @@ function App() {
     try {
       const url = new URL(location.href);
       url.searchParams.set("tenant", next);
-      url.searchParams.delete("snapshot_number");
-      url.searchParams.delete("snapshot_impact");
+      clearSnapshotParams(url);
       url.searchParams.set("screen", screen);
       url.searchParams.delete("task");
       url.searchParams.delete("ontology_basis");
