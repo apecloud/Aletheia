@@ -38,6 +38,34 @@ class GitHubClosesPreviewTest(unittest.TestCase):
             self.assertEqual(result["missing_in_history"], "unmet")
             self.assertEqual(result["missing_in_snapshot"], "unmet")
 
+    def test_closing_phrase_matches_the_recorded_edge_in_both_directions(self):
+        self.prs[0].update(title="Fix: #30", body_excerpt="Refs #4; ReSolves: #3 and closes #30.")
+        self.write_prs()
+        expected = {"field": "body", "text": "ReSolves: #3"}
+        for kind, number in (("PullRequest", 1), ("Issue", 3)):
+            edges = self.preview(kind, number)["evidence"]
+            self.assertEqual(edges, [{"pull_request": 1, "issue": 3, "source": expected}])
+        self.prs[0]["title"] = "Fixed #3"
+        self.write_prs()
+        self.assertEqual(self.preview("Issue", 3)["evidence"][0]["source"], {"field": "title", "text": "Fixed #3"})
+
+    def test_export_retains_a_phrase_beyond_the_excerpt(self):
+        from scripts.fetch_kubeblocks_github_data import simplify_pr
+
+        body = "x" * 491 + " Fixes #30"
+        self.prs[0] = simplify_pr({"number": 1, "title": "Closes #3", "body": body})
+        self.assertEqual(self.prs[0]["closes_issue_numbers"], [3, 30])
+        self.assertTrue(self.prs[0]["body_excerpt"].endswith("#3"))
+        self.write_prs()
+        edges = self.preview("PullRequest", 1)["evidence"]
+        self.assertEqual(edges[1]["source"], {"field": "body", "text": "Fixes #30"})
+        self.prs[0].pop("closes_body_phrases")
+        self.prs[0]["title"] = "Refs #3"
+        self.write_prs()
+        self.assertEqual(self.preview("PullRequest", 1)["evidence"], [
+            {"pull_request": 1, "issue": 3}, {"pull_request": 1, "issue": 30},
+        ])
+
     def test_sampled_absence_and_state_are_independent(self):
         for result in [self.preview("PullRequest", 2), self.preview("Issue", 4)]:
             self.assertEqual(result["state_check"], "unmet")

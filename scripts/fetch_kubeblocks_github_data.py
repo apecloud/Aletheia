@@ -19,20 +19,19 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+if not __package__:
+    sys.path.insert(0, str(ROOT))
+
+from aletheia.ontology.github_snapshot import PR_BODY_EXCERPT_LIMIT, closing_phrases
+
 DEFAULT_OUT_DIR = ROOT / "datasets" / "kubeblocks_github"
 DEFAULT_REPO = "apecloud/kubeblocks"
-
-# Matches "Fixes #123", "closes #123, #124", "Resolved #123" etc. -- the
-# GitHub-recognized closing-keyword convention. Case-insensitive; captures
-# just the issue number.
-_CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*#(\d+)", re.IGNORECASE)
-
 
 def _gh_api(path: str) -> Any:
     result = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=True)
@@ -86,12 +85,7 @@ def fetch_commit_detail(repo: str, sha: str) -> dict[str, Any] | None:
 
 
 def extract_closes_numbers(*texts: str | None) -> list[int]:
-    numbers: set[int] = set()
-    for text in texts:
-        if not text:
-            continue
-        numbers.update(int(n) for n in _CLOSES_RE.findall(text))
-    return sorted(numbers)
+    return sorted({issue for text in texts for issue in closing_phrases(text)})
 
 
 def simplify_user(user: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -105,6 +99,8 @@ def simplify_label(label: dict[str, Any]) -> dict[str, Any]:
 
 
 def simplify_pr(pr: dict[str, Any]) -> dict[str, Any]:
+    body = pr.get("body") or ""
+    body_phrases = closing_phrases(body)
     return {
         "number": pr["number"],
         "title": pr.get("title"),
@@ -119,8 +115,9 @@ def simplify_pr(pr: dict[str, Any]) -> dict[str, Any]:
         "labels": [simplify_label(label) for label in pr.get("labels") or []],
         "assignees": [simplify_user(a) for a in pr.get("assignees") or []],
         "requested_reviewers": [simplify_user(r) for r in pr.get("requested_reviewers") or []],
-        "closes_issue_numbers": extract_closes_numbers(pr.get("title"), pr.get("body")),
-        "body_excerpt": (pr.get("body") or "")[:500],
+        "closes_issue_numbers": sorted(set(extract_closes_numbers(pr.get("title"))) | body_phrases.keys()),
+        "closes_body_phrases": list(body_phrases.values()),
+        "body_excerpt": body[:PR_BODY_EXCERPT_LIMIT],
     }
 
 
