@@ -12,7 +12,7 @@ class GitHubClosesPreviewTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name)
         self.prs = [
-            {"number": 1, "merged_at": "2026-01-01", "closes_issue_numbers": [3, 3]},
+            {"number": 1, "title": "Correct the status", "merged_at": "2026-01-01", "closes_issue_numbers": [3, 3]},
             {"number": 2, "merged_at": None, "closes_issue_numbers": []},
         ]
         self.write_prs()
@@ -30,6 +30,8 @@ class GitHubClosesPreviewTest(unittest.TestCase):
         pr = self.preview("PullRequest", 1)
         issue = self.preview("Issue", 3)
         self.assertEqual((pr["edge_direction"], issue["edge_direction"]), ("outgoing", "incoming"))
+        self.assertEqual(pr["title"], "Correct the status")
+        self.assertIsNone(issue["title"])
         for result in [pr, issue]:
             self.assertEqual(result["state_check"], "met")
             self.assertEqual(result["evidence"], [{"pull_request": 1, "issue": 3}])

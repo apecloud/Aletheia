@@ -36,6 +36,40 @@ function snapshotHref(tenant, artifact, number, language, impact, filters = {}) 
   return "/?" + params.toString();
 }
 
+function RelatedClosingEvidence({ tenantId, type, number, artifact, language }) {
+  const t = (en, zh) => tXS(language, en, zh);
+  const isIssue = type === "Issue";
+  const [requested, setRequested] = useStateXS(false);
+  const preview = useApiData("githubConditionPreview", [tenantId, type, "CLOSES", number], { enabled: requested });
+  const record = preview.data;
+  return (
+    <>
+      <a className="btn xs" href={snapshotHref(tenantId, artifact, number, language)}>
+        {isIssue ? t("Inspect issue", "核对 Issue") : t("Inspect PR", "核对 PR")}
+      </a>
+      <details onToggle={event => { if (event.currentTarget.open) setRequested(true); }}>
+        <summary>{t("Preview", "就地预览")} {isIssue ? "Issue" : "PR"} #{number}</summary>
+        {preview.loading && <p role="status">{t("Loading…", "加载中…")}</p>}
+        {preview.error && <p role="alert">
+          {preview.error.message}{" "}
+          <button type="button" className="btn sm" onClick={preview.refetch}>{t("Retry", "重试")}</button>
+        </p>}
+        {record && !preview.error && (
+          <>
+            {record.title && <p><strong>{record.title}</strong></p>}
+            <dl className="kv">
+              <dt>{isIssue ? t("Issue state", "Issue 状态") : t("Merged at", "合并时间")}</dt>
+              <dd>{record.state_value ?? (record.state_check === "unmet" && !isIssue ? t("Not merged", "未合并") : t("Unknown", "未知"))}</dd>
+              <dt>{isIssue ? t("PRs referencing this issue via CLOSES", "通过 CLOSES 关联此 Issue 的 PR") : t("Issues referenced via CLOSES", "通过 CLOSES 关联的 Issue")}</dt>
+              <dd>{record.evidence.map(edge => isIssue ? "PR #" + edge.pull_request : "Issue #" + edge.issue).join(t(", ", "、")) || "—"}</dd>
+            </dl>
+          </>
+        )}
+      </details>
+    </>
+  );
+}
+
 function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, impact, filters, onSelect }) {
   const t = (en, zh) => tXS(language, en, zh);
   const list = useApiData("githubConditionPreview", [tenantId, subjectType, relation]);
@@ -216,10 +250,9 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
               {" → CLOSES → "}
               <a href={"https://github.com/apecloud/kubeblocks/issues/" + edge.issue}>Issue #{edge.issue}</a>
               {" "}{(subjectType === "Issue" || capturedIssues.has(edge.issue)) && (
-                <a className="btn xs" href={snapshotHref(tenantId, reverseArtifact,
-                    subjectType === "Issue" ? edge.pull_request : edge.issue, language)}>
-                  {subjectType === "Issue" ? t("Inspect PR", "核对 PR") : t("Inspect issue", "核对 Issue")}
-                </a>
+                <RelatedClosingEvidence tenantId={tenantId} type={reverseType}
+                    number={subjectType === "Issue" ? edge.pull_request : edge.issue}
+                    artifact={reverseArtifact} language={language} />
               )}
             </div>
           )) : result.evidence.map(({ user }) => (
