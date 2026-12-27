@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 from sqlalchemy import bindparam, create_engine, text
 from aletheia.core.tenant_registry import TenantRegistry
-from aletheia.ontology.github_snapshot import RELATIONS, snapshot_preview
+from aletheia.ontology.github_snapshot import RELATIONS, SNAPSHOT_DIR, snapshot_preview
 from aletheia.interfaces.api.helpers import DB_URL, SOURCE_DB_URL, STATIC_ROOT
 from aletheia.interfaces.api.http_server import LocalThreadingHTTPServer
 from aletheia.interfaces.api.repositories.review import ReviewRepository
@@ -24,6 +24,7 @@ from aletheia.interfaces.api.repositories.agent_gateway import AgentGatewayRepos
 
 
 class AletheiaServerHandler(BaseHTTPRequestHandler):
+    github_snapshot_dir = SNAPSHOT_DIR
     repository = None
     instance_repository = None
     reasoning_repository = None
@@ -71,7 +72,7 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
                 return
             try:
                 number = int(query["number"][0]) if "number" in query else None
-                result = snapshot_preview(relation, query.get("type", [""])[0], number)
+                result = snapshot_preview(relation, query.get("type", [""])[0], number, self.github_snapshot_dir)
             except (OSError, json.JSONDecodeError):
                 self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "GitHub snapshot unavailable.")
                 return
@@ -1159,6 +1160,8 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--db-url", default=DB_URL)
     parser.add_argument("--source-db-url", default=SOURCE_DB_URL)
+    parser.add_argument("--github-snapshot-dir", type=Path, default=SNAPSHOT_DIR,
+                        help="Directory containing the KubeBlocks GitHub PR and issue snapshot for read-only previews")
     parser.add_argument("--tenants-file", help="JSON file defining tenant_id/namespace/graph_database mappings")
     parser.add_argument("--ensure-schema", action="store_true", help="Create/migrate artifact tables before serving")
     parser.add_argument(
@@ -1169,6 +1172,7 @@ def main():
     parser.add_argument("--tls-cert", help="Path to TLS certificate PEM file (enables HTTPS)")
     parser.add_argument("--tls-key", help="Path to TLS private key PEM file")
     args = parser.parse_args()
+    AletheiaServerHandler.github_snapshot_dir = args.github_snapshot_dir.resolve()
 
     # Reasoning's LLM planner (relation selection + multi-center answer
     # derivation, see reasoning_engine.py) is opt-in by env var so tests never

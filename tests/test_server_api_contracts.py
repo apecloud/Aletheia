@@ -4,10 +4,13 @@ import threading
 import unittest
 from dataclasses import dataclass
 from http import HTTPStatus
+from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 
+from aletheia.ontology.github_snapshot import snapshot_preview
 from aletheia.interfaces.api.server import AletheiaServerHandler, LocalThreadingHTTPServer
 
 
@@ -195,6 +198,27 @@ class ServerApiContractTest(unittest.TestCase):
                         self.assertIn("immutable", response.headers["Cache-Control"])
                     else:
                         self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_github_closes_preview_checks_approval_and_directed_endpoints(self):
+        tenant_id = "kubeblocks-github-v1"
+        self.review_repository.tenant_registry.tenant = FakeTenant(tenant_id=tenant_id)
+        definition = {"status": "approved", "payload": {"domain": ["PullRequest"], "range": ["Issue"]}}
+        fixtures = Path(__file__).resolve().parents[1] / "evals/fixtures/github_actions/captured"
+        path = f"/api/ontology/github-condition-preview?tenant={tenant_id}&relation=CLOSES"
+        self.server.RequestHandlerClass.github_snapshot_dir = fixtures
+        with patch.object(self.review_repository, "get_artifact", return_value=definition), patch(
+            "aletheia.interfaces.api.handler.snapshot_preview", wraps=snapshot_preview
+        ) as run:
+            _, _, pr = self._request_json(path + "&type=PullRequest&number=10822")
+            _, _, issue = self._request_json(path + "&type=Issue&number=10816")
+            self.assertEqual(pr["edge_direction"], "outgoing")
+            self.assertEqual(issue["edge_direction"], "incoming")
+            self.assertIn(pr["evidence"][0], issue["evidence"])
+            definition["status"] = "proposed"
+            self.assertEqual(self._request_error(path + "&type=Issue&number=10816")[0], HTTPStatus.CONFLICT)
+            definition.update(status="approved", payload={"domain": ["Issue"], "range": ["PullRequest"]})
+            self.assertEqual(self._request_error(path + "&type=Issue&number=10816")[0], HTTPStatus.CONFLICT)
+            self.assertEqual(run.call_count, 2)
 
     def test_tenants_route_returns_public_tenant_contract_without_private_db_urls(self):
         status, _headers, payload = self._request_json("/api/tenants")

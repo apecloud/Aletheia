@@ -15,10 +15,10 @@ function textXS(value, language) {
 }
 
 const githubPreviewSpecs = {
-  "action:requestissuelinkfororphanedpullrequest": ["PullRequest", "CLOSES"],
-  "action:flagundocumentedissueclosure": ["Issue", "CLOSES"],
-  "action:suggestassigneeforissue": ["Issue", "ASSIGNED_TO"],
-  "action:flagmergewithoutreviewgovernancerisk": ["PullRequest", "REVIEW_REQUESTED"],
+  "action:requestissuelinkfororphanedpullrequest": ["PullRequest", "CLOSES", "Issue"],
+  "action:flagundocumentedissueclosure": ["Issue", "CLOSES", "PullRequest"],
+  "action:suggestassigneeforissue": ["Issue", "ASSIGNED_TO", "User"],
+  "action:flagmergewithoutreviewgovernancerisk": ["PullRequest", "REVIEW_REQUESTED", "User"],
 };
 
 function clearSnapshotParams(url) {
@@ -70,7 +70,23 @@ function RelatedClosingEvidence({ tenantId, type, number, artifact, language }) 
   );
 }
 
-function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, impact, filters, onSelect }) {
+function GitHubActionPreview({ condition, spec, ...props }) {
+  const [subjectType, relation, targetType] = spec;
+  const t = (en, zh) => tXS(props.language, en, zh);
+  if (condition != null && (condition.edge_type !== relation || condition.direction !== "lacks" || condition.target_type !== targetType)) {
+    return <Panel title={t("Snapshot condition preview", "快照条件试算")}>
+      <p role="status">{t("This action’s stored condition differs from the supported snapshot scenario.",
+        "当前动作记录的触发条件与此快照场景不同，无法用该场景判定。")}</p>
+      <code>{JSON.stringify(condition)}</code>
+    </Panel>;
+  }
+  const basis = condition == null
+    ? t("Built-in scenario · this action version has no stored trigger_condition", "内置场景 · 此动作版本未记录 trigger_condition")
+    : t("Stored trigger_condition", "动作版本已记录的 trigger_condition");
+  return <GitHubConditionPreview {...props} subjectType={subjectType} relation={relation} basis={basis} />;
+}
+
+function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, impact, filters, onSelect, basis }) {
   const t = (en, zh) => tXS(language, en, zh);
   const list = useApiData("githubConditionPreview", [tenantId, subjectType, relation]);
   const { query = "", evidence: evidenceFilter = "" } = filters;
@@ -134,6 +150,7 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   };
   return (
     <Panel title={relation + " " + t("condition preview", "条件试算")} style={{ marginBottom: 16 }}>
+      <p>{basis}</p>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
         <input className="input" type="search" aria-label={t("Search by number or title", "按编号或标题搜索")}
                placeholder={t("Search by number or title", "按编号或标题搜索")}
@@ -229,6 +246,13 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
           )}
           <p>{isClosing ? t("Source: PR titles and bodies in the KubeBlocks GitHub snapshot.", "来源为 KubeBlocks GitHub 快照中的 PR 标题和正文。") : t("Snapshot field", "快照字段") + " " + result.source_field}
             {" "}{t("Records checked", "已检查记录数")} {result.checked_records}</p>
+          {result.missing_in_history === "unknown" && (
+            <p>{result.missing_in_snapshot === "met"
+              ? t("No matching relation was found in the checked snapshot records. Earlier history is unknown.",
+                  "当前快照已检查的记录中未发现关联，历史情况未知。")
+              : t("Some relation fields were missing or unreadable. Both snapshot absence and earlier history are unknown.",
+                  "部分关系字段缺失或无法读取。当前快照无法判定关系是否缺失，历史情况也未知。")}</p>
+          )}
           <dl className="kv">
             <dt>{stateLabel}</dt>
             <dd>{labels[result.state_check]} · {result.state_field} = {result.state_value ?? "—"}</dd>
@@ -736,8 +760,8 @@ function Ontology({ data, tenant, language }) {
               <div style={{ flex: 1, overflow: "auto", padding: "var(--pad-4) var(--pad-5)" }}>
                 {detailMode === "source" && (
                   <>
-                    {tenantId === "kubeblocks-github-v1" && previewSpec && !isMock && (
-                      <GitHubConditionPreview filters={currentSnapshot?.filters || {}} impact={snapshotImpact} number={snapshotNumber} onSelect={selectSnapshot} key={tenantId + canonicalKey} tenantId={tenantId} subjectType={previewSpec[0]} relation={previewSpec[1]} language={language} />
+                    {tenantId === "kubeblocks-github-v1" && previewSpec && !isMock && !detailQ.loading && !detailQ.error && detailQ.data?.id === selectedId && (
+                      <GitHubActionPreview spec={previewSpec} condition={selected.payload?.trigger_condition} filters={currentSnapshot?.filters || {}} impact={snapshotImpact} number={snapshotNumber} onSelect={selectSnapshot} key={tenantId + canonicalKey} tenantId={tenantId} language={language} />
                     )}
                     <Panel eyebrow={tXS(language, "Canonical schema", "正式 schema")} title={tXS(language, "Definition payload", "定义 payload")} count={`v${selected.version}`} style={{ marginBottom: 16 }}>
                       <JsonView data={selected.payload || {}} />

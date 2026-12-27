@@ -1,0 +1,70 @@
+[
+  {
+    "number": 10819,
+    "title": "fix(dataprotection): ignore target PVC deletion during restore",
+    "state": "closed",
+    "merged_at": "2026-08-31T07:13:08Z",
+    "closes_issue_numbers": [],
+    "requested_reviewers": [
+      {
+        "login": "ldming",
+        "id": 726412,
+        "type": "User"
+      },
+      {
+        "login": "wangyelei",
+        "id": 29418692,
+        "type": "User"
+      }
+    ],
+    "body_excerpt": "## Problem\n\nA target PVC deletion is not a restore cancellation signal. VolumePopulator must not introduce a separate cleanup, wait, condition, event, or requeue path based on `DeletionTimestamp`.\n\n## Changes\n\n- remove the target-PVC-deleting cleanup path introduced in #10630\n- remove deletion-specific PVC condition, reason, warning event, and requeue behavior\n- process a target PVC retained by the DP finalizer through the ordinary restore state machine, regardless of `DeletionTimestamp`\n- prese"
+  },
+  {
+    "number": 10822,
+    "title": "fix(ops): fail fast on missing backup method",
+    "state": "closed",
+    "merged_at": "2026-08-30T11:43:15Z",
+    "closes_issue_numbers": [
+      10816
+    ],
+    "requested_reviewers": [],
+    "body_excerpt": "Fixes #10816.\n\nRelease 1.1 counterpart of #10818.\n\n## Problem\n\nA Backup may report status.phase: Completed while status.backupMethod is empty. The restore plan detects that invalid state, but the scale-out OpsRequest keeps retrying because the error is not terminal.\n\n## Changes\n\n- keep detection of the incomplete Backup status in the shared restore plan\n- classify its RestoreFailed result as fatal at the scale-out Operations boundary\n- verify the invalid completed Backup is terminal and creates "
+  },
+  {
+    "number": 10820,
+    "title": "fix(ops): fail fast on missing backup method",
+    "state": "closed",
+    "merged_at": "2026-08-30T11:31:54Z",
+    "closes_issue_numbers": [
+      10816
+    ],
+    "requested_reviewers": [],
+    "body_excerpt": "Fixes #10816.\n\nRelease 1.0 counterpart of #10818.\n\n## Problem\n\nA Backup may report status.phase: Completed while status.backupMethod is empty. The restore plan detects that invalid state, but the scale-out OpsRequest keeps retrying because the error is not terminal.\n\n## Changes\n\n- keep detection of the incomplete Backup status in the shared restore plan\n- classify its RestoreFailed result as fatal at the scale-out Operations boundary\n- verify the invalid completed Backup is terminal and creates "
+  },
+  {
+    "number": 10818,
+    "title": "fix(ops): fail fast on missing backup method",
+    "state": "closed",
+    "merged_at": "2026-08-30T04:58:54Z",
+    "closes_issue_numbers": [
+      10816
+    ],
+    "requested_reviewers": [
+      {
+        "login": "wangyelei",
+        "id": 29418692,
+        "type": "User"
+      }
+    ],
+    "body_excerpt": "Fixes #10816.\n\n## Problem\n\nA Backup may report `status.phase: Completed` while `status.backupMethod` is empty. The restore plan detects that invalid state before any Restore exists, but its non-terminal error currently leaves the horizontal-scaling OpsRequest retrying instead of failing.\n\n## Changes\n\n- keep detection of the incomplete Backup status in the shared restore plan\n- classify the plan's `RestoreFailed` result as fatal at the scale-out Operations boundary\n- verify the completed-without-"
+  },
+  {
+    "number": 10806,
+    "title": "fix(workloads): correct InstanceStatus convergence semantics (release-1.1)",
+    "state": "closed",
+    "merged_at": null,
+    "closes_issue_numbers": [],
+    "requested_reviewers": [],
+    "body_excerpt": "## Summary\n\n- backport the InstanceStatus convergence contract correction from #10799 to `release-1.1`, where #10791 already introduced the richer status from #10758\n- define `UpToDate` as convergence of an Active/Present instance across its Pod target, dynamic configs, and PVC expansion while keeping runtime health independent\n- invalidate only existing instances affected by the current desired-state change and preserve unaffected observations\n- close the ITS2 generation-handoff window and publ"
+  }
+]

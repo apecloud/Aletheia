@@ -182,6 +182,17 @@ python -m unittest \
   tests/test_us_iran_war_import.py
 ```
 
+### Replay GitHub action competency questions
+
+Run the read-only baseline from the repository root using the project Python environment.
+
+```bash
+python -m evals.github_action_replay
+python -m evals.github_action_replay --json
+```
+
+Each case compares the registered action template, the neighbors produced by the GitHub importer in memory, and the snapshot verdict and evidence used by the review API. A mismatch prints the expected and observed values and returns a nonzero exit code. The [fixture notes](evals/fixtures/github_actions/README.md) describe the query scope and fault-injection cases.
+
 ### 8. Check frontend bundles
 
 The repo does not require a checked-in `node_modules` directory. Use `npx` for

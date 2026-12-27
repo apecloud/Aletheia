@@ -1,0 +1,58 @@
+[
+  {
+    "number": 10829,
+    "title": "Cross-namespace Backup restores need correct namespace and authorization",
+    "state": "open",
+    "labels": [],
+    "assignees": []
+  },
+  {
+    "number": 10813,
+    "title": "[BUG] 0-Replica component start gets stuck in Starting phase",
+    "state": "open",
+    "labels": [
+      {
+        "name": "kind/bug",
+        "color": "95475B"
+      }
+    ],
+    "assignees": [
+      {
+        "login": "shanshanying",
+        "id": 111829739,
+        "type": "User"
+      },
+      {
+        "login": "leon-ape",
+        "id": 256035575,
+        "type": "User"
+      }
+    ]
+  },
+  {
+    "number": 10816,
+    "title": "fix(ops): fail fast on completed Backup without backupMethod",
+    "state": "closed",
+    "labels": [],
+    "assignees": []
+  },
+  {
+    "number": 10596,
+    "title": "scaleOut.fromBackup should propagate restoreEnv and fail fast on missing backupMethod",
+    "state": "open",
+    "labels": [
+      {
+        "name": "Stale",
+        "color": "ededed"
+      }
+    ],
+    "assignees": []
+  },
+  {
+    "number": 10796,
+    "title": "Container Image Contains Known CVEs",
+    "state": "closed",
+    "labels": [],
+    "assignees": []
+  }
+]

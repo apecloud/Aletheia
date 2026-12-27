@@ -1,0 +1,370 @@
+[
+  {
+    "id": "pr-closes-issue",
+    "question": "已合并 PR #10822 关联了哪个 Issue，哪句原文支持这条关系？",
+    "snapshot": "captured",
+    "action": "RequestIssueLinkForOrphanedPullRequest",
+    "subject_type": "PullRequest",
+    "number": 10822,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "CLOSES",
+        "direction": "lacks",
+        "target_type": "Issue"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [
+        "kb_issue_10816"
+      ],
+      "evidence": [
+        {
+          "pull_request": 10822,
+          "issue": 10816,
+          "source": {
+            "field": "body",
+            "text": "Fixes #10816"
+          }
+        }
+      ],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "unmet",
+        "missing_in_history": "unmet"
+      },
+      "trigger_status": "unmet"
+    }
+  },
+  {
+    "id": "issue-closed-by-pr",
+    "question": "从已关闭的 Issue #10816 反查，哪些 PR 指向它，是否包含 #10822？",
+    "snapshot": "captured",
+    "action": "FlagUndocumentedIssueClosure",
+    "subject_type": "Issue",
+    "number": 10816,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "CLOSES",
+        "direction": "lacks",
+        "target_type": "PullRequest"
+      },
+      "edge_direction": "incoming",
+      "checked_records": 5,
+      "graph_neighbors": [
+        "kb_pr_10818",
+        "kb_pr_10820",
+        "kb_pr_10822"
+      ],
+      "evidence": [
+        {
+          "pull_request": 10818,
+          "issue": 10816,
+          "source": {
+            "field": "body",
+            "text": "Fixes #10816"
+          }
+        },
+        {
+          "pull_request": 10820,
+          "issue": 10816,
+          "source": {
+            "field": "body",
+            "text": "Fixes #10816"
+          }
+        },
+        {
+          "pull_request": 10822,
+          "issue": 10816,
+          "source": {
+            "field": "body",
+            "text": "Fixes #10816"
+          }
+        }
+      ],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "unmet",
+        "missing_in_history": "unmet"
+      },
+      "trigger_status": "unmet"
+    }
+  },
+  {
+    "id": "merged-no-record",
+    "question": "已合并 PR #10819 的关闭关系列表为空，当前范围是否触发补链？能否推断历史？",
+    "snapshot": "captured",
+    "action": "RequestIssueLinkForOrphanedPullRequest",
+    "subject_type": "PullRequest",
+    "number": 10819,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "CLOSES",
+        "direction": "lacks",
+        "target_type": "Issue"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [],
+      "evidence": [],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "met",
+        "missing_in_history": "unknown"
+      },
+      "trigger_status": "met"
+    }
+  },
+  {
+    "id": "unmerged-no-record",
+    "question": "PR #10806 没有关闭关系，尚未合并时是否触发补链？",
+    "snapshot": "captured",
+    "action": "RequestIssueLinkForOrphanedPullRequest",
+    "subject_type": "PullRequest",
+    "number": 10806,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "CLOSES",
+        "direction": "lacks",
+        "target_type": "Issue"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [],
+      "evidence": [],
+      "checks": {
+        "state_check": "unmet",
+        "missing_in_snapshot": "met",
+        "missing_in_history": "unknown"
+      },
+      "trigger_status": "unmet"
+    }
+  },
+  {
+    "id": "closed-no-record",
+    "question": "检查固定样本的全部 PR 后，已关闭 Issue #10796 有入边吗？",
+    "snapshot": "captured",
+    "action": "FlagUndocumentedIssueClosure",
+    "subject_type": "Issue",
+    "number": 10796,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "CLOSES",
+        "direction": "lacks",
+        "target_type": "PullRequest"
+      },
+      "edge_direction": "incoming",
+      "checked_records": 5,
+      "graph_neighbors": [],
+      "evidence": [],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "met",
+        "missing_in_history": "unknown"
+      },
+      "trigger_status": "met"
+    }
+  },
+  {
+    "id": "pr-field-omitted",
+    "question": "故障注入：PR #10819 未采集关闭关系字段，能否断定缺少关系？",
+    "snapshot": "field_omitted",
+    "action": "RequestIssueLinkForOrphanedPullRequest",
+    "subject_type": "PullRequest",
+    "number": 10819,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "CLOSES",
+        "direction": "lacks",
+        "target_type": "Issue"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [],
+      "evidence": [],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "unknown",
+        "missing_in_history": "unknown"
+      },
+      "trigger_status": "unknown"
+    }
+  },
+  {
+    "id": "reverse-scan-incomplete",
+    "question": "故障注入：反查 #10796 时存在未采集关系字段的 PR，缺少入边的结论是否成立？",
+    "snapshot": "field_omitted",
+    "action": "FlagUndocumentedIssueClosure",
+    "subject_type": "Issue",
+    "number": 10796,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "CLOSES",
+        "direction": "lacks",
+        "target_type": "PullRequest"
+      },
+      "edge_direction": "incoming",
+      "checked_records": 1,
+      "graph_neighbors": [],
+      "evidence": [],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "unknown",
+        "missing_in_history": "unknown"
+      },
+      "trigger_status": "unknown"
+    }
+  },
+  {
+    "id": "empty-reviewers",
+    "question": "PR #10822 采集时评审人列表为空，能否判定合并前从未请求评审？",
+    "snapshot": "captured",
+    "action": "FlagMergeWithoutReviewGovernanceRisk",
+    "subject_type": "PullRequest",
+    "number": 10822,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "REVIEW_REQUESTED",
+        "direction": "lacks",
+        "target_type": "User"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [],
+      "evidence": [],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "met",
+        "missing_in_history": "unknown",
+        "missing_before_merge": "unknown"
+      },
+      "trigger_status": "unknown"
+    }
+  },
+  {
+    "id": "reviewers-without-time",
+    "question": "PR #10819 采集时有两位评审人，能否确定请求时间早于合并？",
+    "snapshot": "captured",
+    "action": "FlagMergeWithoutReviewGovernanceRisk",
+    "subject_type": "PullRequest",
+    "number": 10819,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "REVIEW_REQUESTED",
+        "direction": "lacks",
+        "target_type": "User"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [
+        "kb_user_ldming",
+        "kb_user_wangyelei"
+      ],
+      "evidence": [
+        {
+          "user": "ldming"
+        },
+        {
+          "user": "wangyelei"
+        }
+      ],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "unmet",
+        "missing_in_history": "unmet",
+        "missing_before_merge": "unknown"
+      },
+      "trigger_status": "unknown"
+    }
+  },
+  {
+    "id": "open-labeled-window",
+    "question": "Issue #10596 开放、有标签、未分配，是否已过建议分配的审核窗口？",
+    "snapshot": "captured",
+    "action": "SuggestAssigneeForIssue",
+    "subject_type": "Issue",
+    "number": 10596,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "ASSIGNED_TO",
+        "direction": "lacks",
+        "target_type": "User"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [],
+      "evidence": [],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "met",
+        "missing_in_history": "unknown",
+        "has_label": "met",
+        "review_window_elapsed": "unknown"
+      },
+      "trigger_status": "unknown"
+    }
+  },
+  {
+    "id": "already-assigned",
+    "question": "Issue #10813 已经分配给谁？分配建议还能成立吗？",
+    "snapshot": "captured",
+    "action": "SuggestAssigneeForIssue",
+    "subject_type": "Issue",
+    "number": 10813,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "ASSIGNED_TO",
+        "direction": "lacks",
+        "target_type": "User"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [
+        "kb_user_leon-ape",
+        "kb_user_shanshanying"
+      ],
+      "evidence": [
+        {
+          "user": "leon-ape"
+        },
+        {
+          "user": "shanshanying"
+        }
+      ],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "unmet",
+        "missing_in_history": "unmet",
+        "has_label": "met",
+        "review_window_elapsed": "unknown"
+      },
+      "trigger_status": "unmet"
+    }
+  },
+  {
+    "id": "open-unlabeled",
+    "question": "Issue #10829 开放且未分配，但没有标签，是否满足动作条件？",
+    "snapshot": "captured",
+    "action": "SuggestAssigneeForIssue",
+    "subject_type": "Issue",
+    "number": 10829,
+    "expected": {
+      "trigger_condition": {
+        "edge_type": "ASSIGNED_TO",
+        "direction": "lacks",
+        "target_type": "User"
+      },
+      "edge_direction": "outgoing",
+      "checked_records": 1,
+      "graph_neighbors": [],
+      "evidence": [],
+      "checks": {
+        "state_check": "met",
+        "missing_in_snapshot": "met",
+        "missing_in_history": "unknown",
+        "has_label": "unmet",
+        "review_window_elapsed": "unknown"
+      },
+      "trigger_status": "unmet"
+    }
+  }
+]
