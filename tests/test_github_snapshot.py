@@ -99,6 +99,16 @@ class GitHubClosesPreviewTest(unittest.TestCase):
         self.assertEqual(self.preview("Issue", 4)["missing_in_snapshot"], "unknown")
         self.assertEqual(self.preview("Issue", 3)["missing_in_snapshot"], "unmet")
 
+    def test_duplicate_valid_targets_are_not_incomplete(self):
+        (self.directory / "issues.json").write_text(json.dumps([
+            {"number": 3, "state": "closed"}, {"number": 4, "state": "closed"},
+        ]))
+        self.assertEqual(self.preview("Issue", 4)["missing_in_snapshot"], "met")
+        self.assertEqual(self.preview("Issue", 3)["missing_in_snapshot"], "unmet")
+        self.assertEqual(self.preview("PullRequest", 1)["evidence"], [
+            {"pull_request": 1, "issue": 3},
+        ])
+
     def test_scope_and_selection(self):
         self.assertEqual([p["number"] for p in self.preview("PullRequest")["objects"]], [1, 2])
         with self.assertRaises(LookupError):

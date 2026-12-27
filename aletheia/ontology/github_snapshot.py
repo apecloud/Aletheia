@@ -78,7 +78,7 @@ def _outgoing_targets(row, relation):
     if not isinstance(values, list):
         return [], False
     valid = [n for n in values if type(n) is int and n > 0]
-    return sorted(set(valid)), len(valid) == len(values)
+    return sorted(set(valid)), all(type(n) is int and n > 0 for n in values)
 
 
 def _trigger_checks(subject, relation, is_pr, missing):
