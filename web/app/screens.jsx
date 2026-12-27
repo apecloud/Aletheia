@@ -77,6 +77,7 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   }
   const activeGroup = impactGroups.find(group => group.key === impact) || impactGroups[0];
   const impactRows = activeGroup.rows;
+  const impactIndex = impactRows.findIndex(obj => String(obj.number) === number);
   function inspectImpact(nextNumber, groupKey = activeGroup.key) {
     const row = objects.find(obj => String(obj.number) === nextNumber);
     if (row && !matches(row, query, evidenceFilter)) {
@@ -147,15 +148,30 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
             </div>
           )}
           {impactRows.length > 0 && (
-            <label>{activeGroup.key === "unknown-unknown" ? t("Inspect an object needing evidence", "核对待补证对象") : t("Inspect a changed object", "核对变化对象")}
-              <select className="input" value={impactRows.some(obj => String(obj.number) === number) ? number : ""}
-                      onChange={event => inspectImpact(event.target.value)}>
-                <option value="">{t("Select", "请选择")} {subjectType}</option>
-                {impactRows.map(obj => <option key={obj.number} value={obj.number}>
-                  #{obj.number} · {labels[obj.trigger_status]} → {labels[obj.when_present_status]} · {obj.title}
-                </option>)}
-              </select>
-            </label>
+            <>
+              <label>{activeGroup.key === "unknown-unknown" ? t("Inspect an object needing evidence", "核对待补证对象") : t("Inspect a changed object", "核对变化对象")}
+                <select className="input" value={impactIndex >= 0 ? number : ""}
+                        onChange={event => inspectImpact(event.target.value)}>
+                  <option value="">{t("Select", "请选择")} {subjectType}</option>
+                  {impactRows.map(obj => <option key={obj.number} value={obj.number}>
+                    #{obj.number} · {labels[obj.trigger_status]} → {labels[obj.when_present_status]} · {obj.title}
+                  </option>)}
+                </select>
+              </label>
+              <div className="row-flex" role="group" aria-label={t("Review this group", "逐条核对当前分组")} style={{ marginBlock: 8 }}>
+                <button type="button" className="btn sm" disabled={impactIndex <= 0}
+                        onClick={() => inspectImpact(String(impactRows[impactIndex - 1].number))}>
+                  {t("Previous", "上一条")}
+                </button>
+                {impactIndex >= 0 && <span aria-live="polite">
+                  {t(`${impactIndex + 1} of ${impactRows.length}`, `第 ${impactIndex + 1} 条，共 ${impactRows.length} 条`)}
+                </span>}
+                <button type="button" className="btn sm" disabled={impactIndex === impactRows.length - 1}
+                        onClick={() => inspectImpact(String(impactRows[impactIndex + 1].number))}>
+                  {impactIndex < 0 ? t("Start review", "开始核对") : t("Next", "下一条")}
+                </button>
+              </div>
+            </>
           )}
           {result?.when_present_status && (
             <div aria-live="polite">
