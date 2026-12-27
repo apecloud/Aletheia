@@ -70,19 +70,21 @@ function RelatedClosingEvidence({ tenantId, type, number, artifact, language }) 
   );
 }
 
-function CaseFeedbackForm({ saved, candidateVerdict, verdicts, onSave, t }) {
+function CaseFeedbackForm({ saved, candidateVerdict, verdicts, followUps, onSave, t }) {
   const [decision, setDecision] = useStateXS(saved?.decision || "");
   const [correction, setCorrection] = useStateXS(saved?.reviewed_verdict || "");
   const [reason, setReason] = useStateXS(saved?.reason || "");
+  const [followUp, setFollowUp] = useStateXS(saved?.follow_up || "unassigned");
   const [failed, setFailed] = useStateXS(false);
   const reviewed = decision === "confirm" ? candidateVerdict : correction;
   const valid = decision && reason.trim() && (decision === "confirm" || (reviewed in verdicts && reviewed !== candidateVerdict));
-  const modified = decision !== saved?.decision || reviewed !== saved?.reviewed_verdict || reason.trim() !== saved?.reason;
+  const modified = decision !== saved?.decision || reviewed !== saved?.reviewed_verdict
+    || reason.trim() !== saved?.reason || followUp !== saved?.follow_up;
 
   function submit(event) {
     event.preventDefault();
     if (!valid || !modified) return;
-    const written = onSave({ decision, reviewed_verdict: reviewed, reason: reason.trim(), saved_at: new Date().toISOString() });
+    const written = onSave({ decision, reviewed_verdict: reviewed, reason: reason.trim(), follow_up: followUp, saved_at: new Date().toISOString() });
     setFailed(!written);
   }
   return <form onSubmit={submit}>
@@ -103,6 +105,11 @@ function CaseFeedbackForm({ saved, candidateVerdict, verdicts, onSave, t }) {
       <label>{t("Reason", "审核理由")}
         <textarea className="input" required value={reason} onChange={e => setReason(e.target.value)} rows={2} />
       </label>
+      <label>{t("Next step", "下一步处理")}
+        <select className="input" aria-label={t("Next step", "下一步处理")} value={followUp} onChange={e => setFollowUp(e.target.value)}>
+          {Object.entries(followUps).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
       <button className="btn sm" type="submit" disabled={!valid || !modified}>{t("Save review", "保存审核意见")}</button>
       {failed && <p role="alert">{t("Could not save. Check this browser’s storage and retry.", "保存失败，请检查浏览器存储后重试。")}</p>}
     </fieldset>
@@ -118,6 +125,11 @@ function CandidateReplayReport({ tenant, action, condition, t }) {
 }
 
 function CandidateReplayResults({ tenant, report, t }) {
+  const followUps = {
+    unassigned: t("To triage", "待分类"), collect_evidence: t("Collect evidence", "补采数据"),
+    revise_rule: t("Revise rule", "调整规则"), none: t("No follow-up", "无需跟进"),
+  };
+  const [filter, setFilter] = useStateXS("all");
   const reviewable = report.cases.filter(row => row.after && row.review_revision);
   const storageKey = row => "aletheia.replay-review.v1." + JSON.stringify([tenant, report.action, row.id, row.review_revision]);
   function readFeedback() {
@@ -126,7 +138,9 @@ function CandidateReplayResults({ tenant, report, t }) {
       try {
         const item = JSON.parse(localStorage.getItem(storageKey(row)));
         if (!item || typeof item.reason !== "string" || !item.reason.trim() || !["met", "unmet", "unknown"].includes(item.reviewed_verdict)) continue;
-        if (item.decision === (item.reviewed_verdict === row.after.trigger_status ? "confirm" : "overturn")) records[row.id] = item;
+        if (item.decision === (item.reviewed_verdict === row.after.trigger_status ? "confirm" : "overturn")) {
+          records[row.id] = { ...item, follow_up: Object.hasOwn(followUps, item.follow_up) ? item.follow_up : "unassigned" };
+        }
       } catch { /* A missing or unreadable record can be reviewed again. */ }
     }
     return records;
@@ -145,16 +159,21 @@ function CandidateReplayResults({ tenant, report, t }) {
     setFeedback(previous => ({ ...previous, [row.id]: item }));
     return true;
   }
+  const followUpCounts = Object.fromEntries(Object.keys(followUps).map(key => [key, 0]));
+  for (const item of Object.values(feedback)) followUpCounts[item.follow_up]++;
+  const matchesFilter = row => filter === "all" || feedback[row.id]?.follow_up === filter;
+  const exportable = report.cases.filter(row => feedback[row.id] && matchesFilter(row));
   function exportFeedback() {
     const payload = {
       schema_version: 1, tenant, action: report.action, baseline_condition: report.baseline_condition,
       candidate_condition: report.candidate_condition,
-      cases: report.cases.filter(row => feedback[row.id]).map(row => ({ ...row, feedback: feedback[row.id] })),
+      follow_up_filter: filter,
+      cases: exportable.map(row => ({ ...row, feedback: feedback[row.id] })),
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = report.action + "-review.json";
+    link.download = report.action + "-review" + (filter === "all" ? "" : "-" + filter) + ".json";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -179,14 +198,21 @@ function CandidateReplayResults({ tenant, report, t }) {
     {Object.keys(report.baseline_failures).length > 0 && <p role="alert">{t("Baseline failures", "基线偏差")} · {Object.keys(report.baseline_failures).join(", ")}</p>}
     {reviewable.length > 0 && <div className="row-flex" style={{ flexWrap: "wrap" }}>
       <span role="status">{t("Reviewed in this browser", "此浏览器已审核")} {Object.keys(feedback).length}/{reviewable.length}</span>
-      <button type="button" className="btn sm" disabled={!Object.keys(feedback).length} onClick={exportFeedback}>
-        {t("Export feedback (JSON)", "导出审核意见（JSON）")}
+      {(Object.keys(feedback).length > 0 || filter !== "all") && <label>{t("Filter by next step", "按下一步处理筛选")}
+        <select className="input" aria-label={t("Filter by next step", "按下一步处理筛选")} value={filter} onChange={e => setFilter(e.target.value)}>
+          <option value="all">{t("All cases", "全部案例")} ({report.cases.length})</option>
+          {Object.entries(followUps).map(([key, label]) => <option key={key} value={key}>{label} ({followUpCounts[key]})</option>)}
+        </select>
+      </label>}
+      <button type="button" className="btn sm" disabled={!exportable.length} onClick={exportFeedback}>
+        {filter === "all" ? t("Export feedback (JSON)", "导出审核意见（JSON）") : t("Export matching reviews (JSON)", "导出筛选结果（JSON）")}
       </button>
     </div>}
-    {report.cases.map(row => <details key={row.id}>
+    {filter !== "all" && !exportable.length && <p role="status">{t("No reviews with this next step.", "没有此类审核意见。")}</p>}
+    {report.cases.map(row => <details key={row.id} hidden={!matchesFilter(row)}>
       <summary>{row.subject_type} #{row.number} · {row.snapshot === "captured" ? t("Captured sample", "采集样本") : t("Field omitted", "字段缺失样本")}
         {" · "}{row.after ? verdicts[row.before.trigger_status] + " → " + verdicts[row.after.trigger_status] : t("Cannot evaluate", "无法评估")}
-        {feedback[row.id] && (" · " + (feedback[row.id].decision === "confirm" ? t("Confirmed", "已确认") : t("Overturned", "已推翻")))}
+        {feedback[row.id] && (" · " + (feedback[row.id].decision === "confirm" ? t("Confirmed", "已确认") : t("Overturned", "已推翻")) + " · " + followUps[feedback[row.id].follow_up])}
       </summary>
       <p>{row.question}</p>
       {row.before && <p>{t("Template reasons", "模板判定依据")} · {reasons(row.before)}</p>}
@@ -199,7 +225,7 @@ function CandidateReplayResults({ tenant, report, t }) {
           "PR #" + edge.pull_request + " → Issue #" + edge.issue + (edge.source ? " · " + edge.source.text : "")).join(" / ")
         : t("No matching relation recorded", "未记录命中关系")}</p>}
       {row.after && row.review_revision && <CaseFeedbackForm key={feedback[row.id]?.saved_at || "new"} saved={feedback[row.id]}
-        candidateVerdict={row.after.trigger_status} verdicts={verdicts} onSave={item => save(row, item)} t={t} />}
+        candidateVerdict={row.after.trigger_status} verdicts={verdicts} followUps={followUps} onSave={item => save(row, item)} t={t} />}
     </details>)}
   </>;
 }
