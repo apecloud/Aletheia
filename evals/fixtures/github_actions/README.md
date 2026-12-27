@@ -23,6 +23,8 @@ Use tenant `kubeblocks-github-v1`, action `RequestIssueLinkForOrphanedPullReques
 
 Open a supported GitHub action and expand **Replay a candidate condition against the fixed baseline**. The comparison uses the committed competency fixtures and the repository action template, irrespective of which snapshot is selected for object browsing. The form is initialized from the stored condition when available. For older versions it starts with a hypothetical presence check. Running it leaves the action and the snapshot untouched.
 
+Running a candidate also updates the page permalink with the candidate condition. Opening that permalink reloads the form and automatically replays the same candidate, so reviewers can share the exact comparison without exporting browser state.
+
 The same comparison runs offline:
 
 ```bash
