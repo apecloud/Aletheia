@@ -70,6 +70,8 @@
     ],
     "trigger_event": "An Issue has state=open, has >=1 Label, and has no ASSIGNED_TO edge after a review window.",
     "trigger_condition": {
+      "subject_type": "Issue",
+      "edge_orientation": "outgoing",
       "edge_type": "ASSIGNED_TO",
       "direction": "lacks",
       "target_type": "User"
@@ -104,6 +106,8 @@
     ],
     "trigger_event": "A PullRequest has merged_at set but zero CLOSES edges to any Issue.",
     "trigger_condition": {
+      "subject_type": "PullRequest",
+      "edge_orientation": "outgoing",
       "edge_type": "CLOSES",
       "direction": "lacks",
       "target_type": "Issue"
@@ -136,6 +140,8 @@
     ],
     "trigger_event": "A PullRequest has merged_at set and zero REVIEW_REQUESTED edges.",
     "trigger_condition": {
+      "subject_type": "PullRequest",
+      "edge_orientation": "outgoing",
       "edge_type": "REVIEW_REQUESTED",
       "direction": "lacks",
       "target_type": "User"
@@ -169,9 +175,11 @@
     ],
     "trigger_event": "An Issue has state=closed and zero incoming CLOSES edges from any PullRequest.",
     "trigger_condition": {
+      "subject_type": "Issue",
+      "edge_orientation": "incoming",
       "edge_type": "CLOSES",
       "direction": "lacks",
-      "target_type": "PullRequest"
+      "target_type": "Issue"
     },
     "preconditions": [
       "issue is already closed"

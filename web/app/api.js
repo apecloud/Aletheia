@@ -345,6 +345,14 @@
       return fetchJson(withTenantQs("/api/ontology/github-action-replay", tenant, { action, ...condition }));
     },
 
+    async domainPackActionTrial(tenant, action, type, relation, number) {
+      const params = { action, type };
+      if (relation) params.relation = relation;
+      if (number) params.number = number;
+      const data = await fetchJson(withTenantQs(`/api/domain-packs/kubeblocks-github/actions/${encodeURIComponent(action)}/trial`, tenant, params));
+      return data.result;
+    },
+
     async githubConditionPreview(tenant, type, relation, number) {
       const params = { type, relation };
       if (number) params.number = number;

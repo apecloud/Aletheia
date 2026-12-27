@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.parse import urlencode
+from urllib.parse import quote
 from urllib.request import ProxyHandler, Request, build_opener
 
 from aletheia.ontology.github_snapshot import snapshot_preview
@@ -205,6 +206,7 @@ class ServerApiContractTest(unittest.TestCase):
         tenant = "kubeblocks-github-v1"
         self.review_repository.tenant_registry.tenant = FakeTenant(tenant_id=tenant)
         query = urlencode({"tenant": tenant, "action": "RequestIssueLinkForOrphanedPullRequest",
+                           "subject_type": "PullRequest", "edge_orientation": "outgoing",
                            "direction": "has", "edge_type": "CLOSES", "target_type": "Issue"})
         status, _, report = self._request_json(path + "?" + query)
         self.assertEqual(status, HTTPStatus.OK)
@@ -260,6 +262,21 @@ class ServerApiContractTest(unittest.TestCase):
         _, _, other = self._request_json("/api/domain-packs")
         self.assertEqual(other["packs"], [])
         self.assertEqual(self._request_error("/api/domain-packs/kubeblocks-github")[0], HTTPStatus.NOT_FOUND)
+
+    def test_domain_pack_action_trial_is_tenant_scoped_and_bidirectional(self):
+        tenant_id = "kubeblocks-github-v1"
+        self.review_repository.tenant_registry.tenant = FakeTenant(tenant_id=tenant_id)
+        definition = {"status": "approved", "payload": {"domain": ["PullRequest"], "range": ["Issue"]}}
+        base = "/api/domain-packs/kubeblocks-github/actions"
+        with patch.object(self.review_repository, "get_artifact", return_value=definition):
+            pr_action = quote("RequestIssueLinkForOrphanedPullRequest")
+            _, _, pr = self._request_json(f"{base}/{pr_action}/trial?tenant={tenant_id}&type=PullRequest&number=10822")
+            issue_action = quote("FlagUndocumentedIssueClosure")
+            _, _, issue = self._request_json(f"{base}/{issue_action}/trial?tenant={tenant_id}&type=Issue&number=10816")
+        self.assertEqual((pr["pack_id"], pr["snapshot_set"], pr["result"]["edge_direction"]), ("kubeblocks-github", "captured", "outgoing"))
+        self.assertEqual((issue["pack_id"], issue["snapshot_set"], issue["result"]["edge_direction"]), ("kubeblocks-github", "captured", "incoming"))
+        self.assertIn(pr["result"]["evidence"][0], issue["result"]["evidence"])
+        self.assertEqual(self._request_error(f"{base}/Unknown/trial?tenant={tenant_id}")[0], HTTPStatus.NOT_FOUND)
 
     def test_ontology_catalog_maps_ui_query_aliases_to_repository_filters(self):
         query = urlencode({"tenant": "tenant-a", "kind": "object", "q": "Customer"})

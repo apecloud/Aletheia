@@ -4,6 +4,7 @@ import json
 import re
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 
 SNAPSHOT_DIR = Path(__file__).resolve().parents[2] / "datasets" / "kubeblocks_github"
@@ -213,3 +214,32 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
         evidence.append(edge)
     result["evidence"] = evidence
     return result
+
+
+def action_trial(pack, action_name, subject_type=None, number=None, snapshot_set=None):
+    """Run one declared pack action against one pinned read-only snapshot."""
+    action = pack.action(action_name)
+    if action is None or not action.get("trigger_condition"):
+        raise LookupError("Action does not have a validated snapshot trigger condition.")
+    condition = action["trigger_condition"]
+    subject = subject_type or condition["subject_type"]
+    snapshot_name = snapshot_set or pack.snapshot_names()[0]
+    if subject != condition["subject_type"]:
+        raise ValueError("Object type does not match the action condition.")
+    try:
+        result = snapshot_preview(condition["edge_type"], subject, number, pack.snapshot_path(snapshot_name))
+    except LookupError as exc:
+        raise LookupError(f"Object is outside the {snapshot_name!r} snapshot.") from exc
+    if result.get("edge_direction") != condition["edge_orientation"]:
+        raise ValueError("Snapshot evaluator direction does not match the action condition.")
+    snapshot = pack.manifest["source"]["snapshot_sets"][snapshot_name]
+    return {
+        "pack_id": pack.id,
+        "action": action_name,
+        "subject_type": subject,
+        "number": number,
+        "snapshot_set": snapshot_name,
+        "snapshot_scope": snapshot.get("scope"),
+        "trigger_condition": dict(condition),
+        "result": result,
+    }

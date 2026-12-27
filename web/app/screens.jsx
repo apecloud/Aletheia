@@ -45,7 +45,8 @@ function RelatedClosingEvidence({ tenantId, type, number, artifact, language }) 
   const t = (en, zh) => tXS(language, en, zh);
   const isIssue = type === "Issue";
   const [requested, setRequested] = useStateXS(false);
-  const preview = useApiData("githubConditionPreview", [tenantId, type, "CLOSES", number], { enabled: requested });
+  const action = isIssue ? "FlagUndocumentedIssueClosure" : "RequestIssueLinkForOrphanedPullRequest";
+  const preview = useApiData("domainPackActionTrial", [tenantId, action, type, "CLOSES", number], { enabled: requested });
   const record = preview.data;
   return (
     <>
@@ -233,7 +234,7 @@ function CandidateReplayResults({ tenant, report, t }) {
 
 function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language }) {
   const t = (en, zh) => tXS(language, en, zh);
-  const [, relation, targetType] = spec;
+  const [subjectType, relation, targetType] = spec;
   const initial = readReplayCondition(new URLSearchParams(location.search), spec, storedCondition);
   const [condition, setCondition] = useStateXS(initial.condition);
   const [submitted, setSubmitted] = useStateXS(initial.submitted ? initial.condition : null);
@@ -243,7 +244,7 @@ function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language
   }
   return <details style={{ marginBlock: 12 }}>
     <summary>{t("Replay a candidate condition against the fixed baseline", "用固定业务案例回放候选条件")}</summary>
-    <p>{t("Template", "模板条件")} · lacks {relation} → {targetType}</p>
+    <p>{t("Template", "模板条件")} · {subjectType} {condition.edge_orientation} {relation} → {targetType}</p>
     <form className="row-flex" style={{ flexWrap: "wrap" }} onSubmit={event => {
       event.preventDefault();
       setSubmitted(condition);
@@ -268,7 +269,10 @@ function GitHubActionPreview({ action, condition, spec, ...props }) {
   const [subjectType, relation, targetType] = spec;
   const t = (en, zh) => tXS(props.language, en, zh);
   const replay = <GitHubCandidateReplay tenant={props.tenantId} action={action} storedCondition={condition} spec={spec} language={props.language} />;
-  if (condition != null && (condition.edge_type !== relation || condition.direction !== "lacks" || condition.target_type !== targetType)) {
+  const expectedTarget = subjectType === "Issue" && relation === "CLOSES" ? "Issue" : targetType;
+  if (condition != null && (condition.subject_type !== subjectType || condition.edge_type !== relation ||
+      condition.edge_orientation !== (subjectType === "Issue" && relation === "CLOSES" ? "incoming" : "outgoing") ||
+      condition.direction !== "lacks" || condition.target_type !== expectedTarget)) {
     return <Panel title={t("Snapshot condition preview", "快照条件试算")}>
       <p role="status">{t("This action’s stored condition differs from the supported snapshot scenario.",
         "当前动作记录的触发条件与此快照场景不同，无法用该场景判定。")}</p>
@@ -279,12 +283,12 @@ function GitHubActionPreview({ action, condition, spec, ...props }) {
   const basis = condition == null
     ? t("Built-in scenario · this action version has no stored trigger_condition", "内置场景 · 此动作版本未记录 trigger_condition")
     : t("Stored trigger_condition", "动作版本已记录的 trigger_condition");
-  return <>{replay}<GitHubConditionPreview {...props} subjectType={subjectType} relation={relation} basis={basis} /></>;
+  return <>{replay}<GitHubConditionPreview {...props} action={action} subjectType={subjectType} relation={relation} basis={basis} /></>;
 }
 
-function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, impact, filters, onSelect, basis }) {
+function GitHubConditionPreview({ tenantId, action, subjectType, relation, language, number, impact, filters, onSelect, basis }) {
   const t = (en, zh) => tXS(language, en, zh);
-  const list = useApiData("githubConditionPreview", [tenantId, subjectType, relation]);
+  const list = useApiData("domainPackActionTrial", [tenantId, action, subjectType, relation]);
   const { query = "", evidence: evidenceFilter = "" } = filters;
   const filtered = !!(query.trim() || evidenceFilter);
   const objects = list.data?.objects || [];
@@ -300,7 +304,7 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
     const keepSelection = objects.some(obj => String(obj.number) === number && matches(obj, search, evidence));
     onSelect(keepSelection ? number : "", impact, { query: search, evidence });
   }
-  const preview = useApiData("githubConditionPreview", [tenantId, subjectType, relation, number], { enabled: !!number });
+  const preview = useApiData("domainPackActionTrial", [tenantId, action, subjectType, relation, number], { enabled: !!number });
   const result = preview.data?.number === Number(number) && !preview.error ? preview.data : null;
   const isAssignment = relation === "ASSIGNED_TO";
   const isClosing = relation === "CLOSES";
@@ -312,7 +316,8 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
   const reverseArtifact = Object.keys(githubPreviewSpecs).find(key =>
     githubPreviewSpecs[key][0] === reverseType && githubPreviewSpecs[key][1] === "CLOSES"
   );
-  const reverseList = useApiData("githubConditionPreview", [tenantId, reverseType, "CLOSES"], {
+  const reverseAction = reverseType === "Issue" ? "FlagUndocumentedIssueClosure" : "RequestIssueLinkForOrphanedPullRequest";
+  const reverseList = useApiData("domainPackActionTrial", [tenantId, reverseAction, reverseType, "CLOSES"], {
     enabled: isClosing && subjectType === "PullRequest" && !!result?.evidence.length,
   });
   const capturedIssues = new Set((reverseList.data?.objects || []).map(object => object.number));

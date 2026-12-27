@@ -2,7 +2,7 @@
 
 This directory is a declarative Domain Pack. `pack.json` owns the tenant mapping, graph schema, pinned snapshot sets, action declarations, competency questions, and runtime adapter names. `python -m aletheia.domain_pack validate kubeblocks-github` checks that these references and business cases are internally consistent before replay or review.
 
-`competency_questions.json` freezes the business question, action name, subject, scope and expected answer for each case. The answer includes the relation predicate, traversal direction, typed graph neighbor IDs, matched evidence, per-condition results and aggregate verdict. `direction: lacks` describes the predicate. `edge_direction: incoming` or `outgoing` describes traversal from the selected object.
+`competency_questions.json` freezes the business question, action name, subject, scope and expected answer for each case. The answer includes the relation predicate, traversal direction, typed graph neighbor IDs, matched evidence, per-condition results and aggregate verdict. `direction: lacks` describes the predicate. `edge_orientation: incoming` or `outgoing` describes traversal from `subject_type`; `target_type` is the graph edge's range type, even for an inverse action query.
 
 | Scope | Input and interpretation |
 | --- | --- |
@@ -19,7 +19,7 @@ To open the same fixture in the existing review UI, start the API server in a co
 python -m aletheia.interfaces.api.server --host 127.0.0.1 --port 8784 --disable-continuous-enrichment-scheduler --github-snapshot-dir domain_packs/kubeblocks-github/snapshots/captured
 ```
 
-Use tenant `kubeblocks-github-v1`, action `RequestIssueLinkForOrphanedPullRequest`, and PR #10822. Follow the evidence to issue #10816 and inspect its incoming PRs. For the incomplete-field demonstration, start the server on port 8785 with directory `domain_packs/kubeblocks-github/snapshots/field_omitted` and select PR #10819. The API continues to check the tenant and approved link signature before reading the selected snapshot.
+Use tenant `kubeblocks-github-v1`, action `RequestIssueLinkForOrphanedPullRequest`, and PR #10822. The unified read-only trial endpoint is `/api/domain-packs/kubeblocks-github/actions/RequestIssueLinkForOrphanedPullRequest/trial?type=PullRequest&number=10822`. Follow the evidence to issue #10816 and inspect its incoming PRs with `FlagUndocumentedIssueClosure`. For the incomplete-field demonstration, select PR #10819 and pass `snapshot=field_omitted`; the API checks the tenant, approved link signature, pack schema and action direction before reading the selected snapshot.
 
 ## Compare a candidate condition
 

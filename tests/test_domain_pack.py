@@ -22,6 +22,27 @@ class DomainPackContractTest(unittest.TestCase):
             name: (definition["domain"], definition["range"])
             for name, definition in pack.edge_types.items()
         })
+        self.assertEqual({
+            action["name"]: action["trigger_condition"]
+            for action in pack.actions if action.get("trigger_condition")
+        }, {
+            "SuggestAssigneeForIssue": {
+                "subject_type": "Issue", "edge_orientation": "outgoing", "edge_type": "ASSIGNED_TO",
+                "direction": "lacks", "target_type": "User",
+            },
+            "RequestIssueLinkForOrphanedPullRequest": {
+                "subject_type": "PullRequest", "edge_orientation": "outgoing", "edge_type": "CLOSES",
+                "direction": "lacks", "target_type": "Issue",
+            },
+            "FlagMergeWithoutReviewGovernanceRisk": {
+                "subject_type": "PullRequest", "edge_orientation": "outgoing", "edge_type": "REVIEW_REQUESTED",
+                "direction": "lacks", "target_type": "User",
+            },
+            "FlagUndocumentedIssueClosure": {
+                "subject_type": "Issue", "edge_orientation": "incoming", "edge_type": "CLOSES",
+                "direction": "lacks", "target_type": "Issue",
+            },
+        })
 
     def test_listing_and_validation_entrypoints(self):
         packs = list_domain_packs()

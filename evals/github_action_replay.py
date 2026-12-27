@@ -23,20 +23,28 @@ def observe(case, action, graph, directory):
     domain, range_types = EDGE_TYPES[relation]
     if subject not in action["applies_to"]:
         raise ValueError(f"{action['name']} does not apply to {subject}")
+    if subject != condition["subject_type"]:
+        raise ValueError(f"{action['name']} condition does not apply to {subject}")
     if subject in domain and target in range_types:
+        orientation = "outgoing"
         local, remote = "source_id", "target_id"
-    elif target in domain and subject in range_types:
+    elif subject in range_types and target in range_types:
+        orientation = "incoming"
         local, remote = "target_id", "source_id"
     else:
         raise ValueError(f"{subject} and {target} do not match {relation}: {domain} → {range_types}")
+    if condition["edge_orientation"] != orientation:
+        raise ValueError(f"{action['name']} edge_orientation does not match {relation}: {domain} → {range_types}")
 
     vertex = {"PullRequest": pr_id, "Issue": issue_id}[subject](number)
     if vertex not in graph.nodes[subject]:
         raise ValueError(f"Missing {subject} vertex {vertex}")
     neighbors = sorted({edge[remote] for edge in graph.edges[relation] if edge[local] == vertex})
+    neighbor_types = [target] if orientation == "outgoing" else [kind for kind in domain if kind != subject]
     for neighbor in neighbors:
-        if neighbor not in graph.nodes[target]:
-            raise ValueError(f"{relation} endpoint {neighbor} is missing from {target} in this fixture")
+        if not any(neighbor in graph.nodes[kind] for kind in neighbor_types):
+            types = ", ".join(neighbor_types)
+            raise ValueError(f"{relation} endpoint {neighbor} is missing from {types} in this fixture")
 
     preview = snapshot_preview(relation, subject, number, directory)
     verdict = {"lacks": "trigger_status", "has": "when_present_status"}[condition["direction"]]
@@ -75,8 +83,9 @@ def replay(candidate=None):
             condition = candidate["trigger_condition"]
             if differences:
                 row["error"] = "Baseline differs from the fixed answer; review the baseline first."
-            elif any(condition[key] != actual["trigger_condition"][key] for key in ("edge_type", "target_type")):
-                row["error"] = "No validated snapshot evaluator for the proposed relation and target type."
+            elif any(condition[key] != actual["trigger_condition"][key]
+                     for key in ("subject_type", "edge_orientation", "edge_type", "target_type")):
+                row["error"] = "No validated snapshot evaluator for the proposed relation direction."
             else:
                 proposed = {**actions[case["action"]], "trigger_condition": condition}
                 row["candidate"] = observe(case, proposed, graphs[directory], directory)
@@ -96,12 +105,15 @@ def compare_candidate(proposal):
         key: value.strip() if isinstance(value, str) else value
         for key, value in proposal["trigger_condition"].items()
     }
-    if not isinstance(condition, dict) or set(condition) != {"direction", "edge_type", "target_type"}:
-        raise ValueError("trigger_condition requires direction, edge_type and target_type.")
+    required_condition_fields = {"subject_type", "edge_orientation", "direction", "edge_type", "target_type"}
+    if not isinstance(condition, dict) or set(condition) != required_condition_fields:
+        raise ValueError("trigger_condition requires subject_type, edge_orientation, direction, edge_type and target_type.")
     if not all(isinstance(value, str) and value.strip() for value in condition.values()):
         raise ValueError("All trigger_condition fields must be nonempty strings.")
     if condition["direction"] not in ("has", "lacks"):
         raise ValueError("direction must be has or lacks.")
+    if condition["edge_orientation"] not in ("incoming", "outgoing"):
+        raise ValueError("edge_orientation must be incoming or outgoing.")
 
     results = replay({"action": action_name, "trigger_condition": condition})
     cases = []

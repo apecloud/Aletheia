@@ -17,7 +17,8 @@ class OntologyTypeReferenceCheckPureFunctionTest(unittest.TestCase):
     def test_compact_payload_preserves_optional_trigger_condition(self):
         legacy = {"trigger_event": "A pull request was merged"}
         self.assertEqual(_compact_candidate_payload(legacy), legacy)
-        action = {**legacy, "trigger_condition": {"edge_type": "CLOSES", "direction": "lacks", "target_type": "Issue"}}
+        action = {**legacy, "trigger_condition": {"subject_type": "PullRequest", "edge_orientation": "outgoing",
+                                                  "edge_type": "CLOSES", "direction": "lacks", "target_type": "Issue"}}
         self.assertEqual(_compact_candidate_payload(action), action)
 
     def test_returns_none_when_no_relevant_fields(self):

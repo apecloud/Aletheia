@@ -192,7 +192,7 @@ python -m aletheia.domain_pack list
 python -m aletheia.domain_pack validate kubeblocks-github
 ```
 
-The API exposes the tenant-scoped catalog at `/api/domain-packs` and details at `/api/domain-packs/kubeblocks-github`.
+The API exposes the tenant-scoped catalog at `/api/domain-packs`, details at `/api/domain-packs/kubeblocks-github`, and read-only action trials at `/api/domain-packs/{pack_id}/actions/{action_name}/trial`.
 
 Run the read-only baseline from the repository root using the project Python environment.
 

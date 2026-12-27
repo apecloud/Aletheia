@@ -1,4 +1,5 @@
 {
   "action": "RequestIssueLinkForOrphanedPullRequest",
-  "trigger_condition": {"edge_type": "CLOSES", "direction": "has", "target_type": "Issue"}
+  "trigger_condition": {"subject_type": "PullRequest", "edge_orientation": "outgoing",
+                        "edge_type": "CLOSES", "direction": "has", "target_type": "Issue"}
 }
