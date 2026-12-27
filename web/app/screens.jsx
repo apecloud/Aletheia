@@ -36,6 +36,11 @@ function snapshotHref(tenant, artifact, number, language, impact, filters = {}) 
   return "/?" + params.toString();
 }
 
+function candidateReplayHref(condition) {
+  try { return "/?" + writeReplayCondition(new URLSearchParams(location.search), condition).toString(); }
+  catch { return "#"; }
+}
+
 function RelatedClosingEvidence({ tenantId, type, number, artifact, language }) {
   const t = (en, zh) => tXS(language, en, zh);
   const isIssue = type === "Issue";
@@ -229,8 +234,9 @@ function CandidateReplayResults({ tenant, report, t }) {
 function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language }) {
   const t = (en, zh) => tXS(language, en, zh);
   const [, relation, targetType] = spec;
-  const [condition, setCondition] = useStateXS(() => storedCondition ?? { edge_type: relation, direction: "has", target_type: targetType });
-  const [submitted, setSubmitted] = useStateXS(null);
+  const initial = readReplayCondition(new URLSearchParams(location.search), spec, storedCondition);
+  const [condition, setCondition] = useStateXS(initial.condition);
+  const [submitted, setSubmitted] = useStateXS(initial.submitted ? initial.condition : null);
   function change(field, value) {
     setCondition({ ...condition, [field]: value });
     setSubmitted(null);
@@ -238,7 +244,11 @@ function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language
   return <details style={{ marginBlock: 12 }}>
     <summary>{t("Replay a candidate condition against the fixed baseline", "用固定业务案例回放候选条件")}</summary>
     <p>{t("Template", "模板条件")} · lacks {relation} → {targetType}</p>
-    <form className="row-flex" style={{ flexWrap: "wrap" }} onSubmit={event => { event.preventDefault(); setSubmitted(condition); }}>
+    <form className="row-flex" style={{ flexWrap: "wrap" }} onSubmit={event => {
+      event.preventDefault();
+      setSubmitted(condition);
+      try { history.replaceState(null, "", candidateReplayHref(condition)); } catch {}
+    }}>
       <label>{t("Candidate predicate", "候选条件")}
         <select className="input" aria-label={t("Candidate predicate", "候选条件")} value={condition.direction} onChange={e => change("direction", e.target.value)}>
           <option value="has">{t("Has relation", "存在关系")}</option>
@@ -248,6 +258,7 @@ function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language
       <label>{t("Relation", "关系类型")}<input className="input" required value={condition.edge_type || ""} onChange={e => change("edge_type", e.target.value)} /></label>
       <label>{t("Target type", "关联对象类型")}<input className="input" required value={condition.target_type || ""} onChange={e => change("target_type", e.target.value)} /></label>
       <button className="btn sm" type="submit">{t("Run replay", "运行回放")}</button>
+      <a className="btn sm" href={candidateReplayHref(condition)}>{t("Permalink", "固定链接")}</a>
     </form>
     {submitted && <CandidateReplayReport key={JSON.stringify(submitted)} tenant={tenant} action={action} condition={submitted} t={t} />}
   </details>;
