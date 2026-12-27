@@ -170,12 +170,7 @@ function CandidateReplayResults({ tenant, report, t }) {
       follow_up_filter: filter,
       cases: exportable.map(row => ({ ...row, feedback: feedback[row.id] })),
     };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = report.action + "-review" + (filter === "all" ? "" : "-" + filter) + ".json";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadReplayJson(payload, report.action + "-review" + (filter === "all" ? "" : "-" + filter) + ".json");
   }
   const verdicts = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
   const checks = {
@@ -208,6 +203,7 @@ function CandidateReplayResults({ tenant, report, t }) {
         {filter === "all" ? t("Export feedback (JSON)", "导出审核意见（JSON）") : t("Export matching reviews (JSON)", "导出筛选结果（JSON）")}
       </button>
     </div>}
+    {reviewable.length > 0 && <ReplayReviewComparison tenant={tenant} report={report} verdicts={verdicts} followUps={followUps} t={t} />}
     {filter !== "all" && !exportable.length && <p role="status">{t("No reviews with this next step.", "没有此类审核意见。")}</p>}
     {report.cases.map(row => <details key={row.id} hidden={!matchesFilter(row)}>
       <summary>{row.subject_type} #{row.number} · {row.snapshot === "captured" ? t("Captured sample", "采集样本") : t("Field omitted", "字段缺失样本")}
