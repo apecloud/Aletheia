@@ -87,10 +87,14 @@ def replay(candidate=None):
 def compare_candidate(proposal):
     if not isinstance(proposal, dict) or set(proposal) != {"action", "trigger_condition"}:
         raise ValueError("Provide one action name and its complete trigger_condition.")
-    action = next((a for a in ACTIONS if a["name"] == proposal["action"] and a.get("trigger_condition")), None)
+    action_name = proposal["action"].strip() if isinstance(proposal["action"], str) else ""
+    action = next((a for a in ACTIONS if a["name"] == action_name and a.get("trigger_condition")), None)
     if not action:
         raise ValueError("Choose a GitHub action covered by the fixed competency questions.")
-    condition = proposal["trigger_condition"]
+    condition = {
+        key: value.strip() if isinstance(value, str) else value
+        for key, value in proposal["trigger_condition"].items()
+    }
     if not isinstance(condition, dict) or set(condition) != {"direction", "edge_type", "target_type"}:
         raise ValueError("trigger_condition requires direction, edge_type and target_type.")
     if not all(isinstance(value, str) and value.strip() for value in condition.values()):
@@ -98,7 +102,7 @@ def compare_candidate(proposal):
     if condition["direction"] not in ("has", "lacks"):
         raise ValueError("direction must be has or lacks.")
 
-    results = replay(proposal)
+    results = replay({"action": action_name, "trigger_condition": condition})
     cases = []
     for row in results:
         if row["action"] != action["name"]:
