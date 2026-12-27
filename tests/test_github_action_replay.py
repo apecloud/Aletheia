@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from aletheia.ontology import github_snapshot
-from evals.github_action_replay import compare_candidate, replay
+from evals.github_action_replay import compare_candidate, compare_schema_change, replay
 from evals.github_action_replay import ACTIONS
 from scripts.import_kubeblocks_github_dataset import GraphBuilder
 
@@ -78,6 +78,41 @@ class GitHubActionReplayTest(unittest.TestCase):
         with patch("evals.github_action_replay.replay", return_value=rows):
             updated = revisions(proposal)
         self.assertEqual([key for key in original if updated[key] != original[key]], [case["id"]])
+
+    def test_relation_rename_replays_both_directions_with_the_same_evidence(self):
+        proposal = {"relation": "CLOSES",
+                    "candidate": {"name": "RESOLVES", "domain": ["PullRequest"], "range": ["Issue"]}}
+        report = compare_schema_change(proposal)
+        self.assertEqual(report["affected_actions"], ["RequestIssueLinkForOrphanedPullRequest",
+                                                      "FlagUndocumentedIssueClosure"])
+        self.assertEqual(report["counts"], {"changed": 0, "unchanged": 7, "blocked": 0})
+        self.assertEqual((report["total"], report["unaffected"]), (12, 5))
+        for row in report["cases"]:
+            self.assertEqual(row["after"]["trigger_condition"]["edge_type"], "RESOLVES")
+            for field in ("edge_direction", "checked_records", "graph_neighbors", "evidence", "checks", "trigger_status"):
+                self.assertEqual(row["before"][field], row["after"][field])
+
+    def test_changed_edge_signature_is_blocked_instead_of_reusing_the_old_evaluator(self):
+        proposal = {"relation": "CLOSES",
+                    "candidate": {"name": "LINKS", "domain": ["PullRequest"], "range": ["Repository"]}}
+        report = compare_schema_change(proposal)
+        self.assertTrue(report["signature_changed"])
+        self.assertEqual(report["counts"], {"changed": 0, "unchanged": 0, "blocked": 7})
+        self.assertTrue(all(row["after"] is None and
+                            row["error"] == "No validated snapshot evaluator for the proposed edge signature."
+                            for row in report["cases"]))
+
+    def test_malformed_schema_change_is_rejected(self):
+        proposals = (
+            None,
+            {},
+            {"relation": "UNKNOWN", "candidate": {"name": "RESOLVES", "domain": ["PullRequest"], "range": ["Issue"]}},
+            {"relation": "CLOSES", "candidate": {"name": "RESOLVES", "domain": ["Spaceship"], "range": ["Issue"]}},
+            {"relation": "CLOSES", "candidate": {"name": "review requested", "domain": ["PullRequest"], "range": ["Issue"]}},
+        )
+        for proposal in proposals:
+            with self.subTest(proposal=proposal), self.assertRaises(ValueError):
+                compare_schema_change(proposal)
 
     def test_identical_candidate_and_an_unavailable_relation(self):
         proposal = {"action": "FlagUndocumentedIssueClosure",

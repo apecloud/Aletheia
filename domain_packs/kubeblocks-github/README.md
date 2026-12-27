@@ -35,6 +35,17 @@ python -m evals.github_action_replay --candidate domain_packs/kubeblocks-github/
 
 The report counts verdicts that changed, stayed the same, or could not be evaluated for the selected action. It also counts baseline questions about other actions. Inspect a case for the scope, verdicts, deciding checks and exact evidence. Proposed changes between `has` and `lacks` reuse the same graph and evaluator. A different relation or endpoint is reported against each affected question until there is a validated evaluator for that change. The CLI returns zero for a valid comparison, including expected verdict changes, and nonzero for a blocked comparison, baseline regression or invalid proposal.
 
+## Preview an ontology schema change
+
+Relation changes use the same pinned questions and evidence as condition changes:
+
+```bash
+python -m evals.github_action_replay --schema-candidate domain_packs/kubeblocks-github/proposals/rename_closes_to_resolves.json
+python -m evals.github_action_replay --schema-candidate domain_packs/kubeblocks-github/proposals/change_closes_signature.json
+```
+
+A rename with the same `PullRequest → Issue` signature reruns only the seven affected PR-side and Issue-side cases and shows that verdicts, graph neighbors, evidence and checked-record scope remain unchanged. A signature change is blocked case by case unless a validated evaluator covers the new endpoints. The read-only API equivalent is `/api/ontology/github-schema-impact?relation=CLOSES&candidate_name=RESOLVES&domain=PullRequest&range=Issue`; the route is tenant-scoped and cannot read another tenant's replay.
+
 For a case with a candidate verdict, choose **Confirm candidate verdict** or **Overturn candidate verdict**, enter a reason and save. An overturned verdict also requires a different three-state result. The browser stores feedback for that tenant, action and edition of the case. Changes to the candidate, question, verdict or replay evidence require a fresh review. **Export feedback (JSON)** downloads the saved cases for the current comparison with both sets of evidence and the reviewer’s reasons. Clearing this site's browser data removes local feedback.
 
 Use **Next step** to mark a reviewed case for evidence collection, a rule change, or no follow-up. Older reviews and cases saved without a next step appear under **To triage**. The filter shows counts for this comparison and lets you export just the matching saved reviews with their reasons and evidence. Select **All cases** to see the unreviewed cases again.
