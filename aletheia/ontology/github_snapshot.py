@@ -145,7 +145,7 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
     neighbors, readable = evidence_for(subject)
     missing = _absence(neighbors, readable)
     result = {
-        "subject_type": subject_type, "number": number, "relation": relation,
+        "subject_type": subject_type, "number": number, "title": subject.get("title"), "relation": relation,
         **_trigger_checks(subject, relation, is_pr, missing),
         "edge_direction": "incoming" if incoming else "outgoing",
         "missing_in_snapshot": missing,
