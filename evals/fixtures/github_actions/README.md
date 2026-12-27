@@ -18,3 +18,15 @@ python -m aletheia.interfaces.api.server --host 127.0.0.1 --port 8784 --disable-
 ```
 
 Use tenant `kubeblocks-github-v1`, action `RequestIssueLinkForOrphanedPullRequest`, and PR #10822. Follow the evidence to issue #10816 and inspect its incoming PRs. For the incomplete-field demonstration, start the server on port 8785 with directory `evals/fixtures/github_actions/field_omitted` and select PR #10819. The API continues to check the tenant and approved link signature before reading the selected snapshot.
+
+## Compare a candidate condition
+
+Open a supported GitHub action and expand **Replay a candidate condition against the fixed baseline**. The comparison uses the committed competency fixtures and the repository action template, irrespective of which snapshot is selected for object browsing. The form is initialized from the stored condition when available. For older versions it starts with a hypothetical presence check. Running it leaves the action and the snapshot untouched.
+
+The same comparison runs offline:
+
+```bash
+python -m evals.github_action_replay --candidate evals/fixtures/github_actions/require_closing_issue.json --json
+```
+
+The report counts verdicts that changed, stayed the same, or could not be evaluated for the selected action. It also counts baseline questions about other actions. Inspect a case for the scope, verdicts, deciding checks and exact evidence. Proposed changes between `has` and `lacks` reuse the same graph and evaluator. A different relation or endpoint is reported against each affected question until there is a validated evaluator for that change. The CLI returns zero for a valid comparison, including expected verdict changes, and nonzero for a blocked comparison, baseline regression or invalid proposal.

@@ -189,6 +189,7 @@ Run the read-only baseline from the repository root using the project Python env
 ```bash
 python -m evals.github_action_replay
 python -m evals.github_action_replay --json
+python -m evals.github_action_replay --candidate evals/fixtures/github_actions/require_closing_issue.json --json
 ```
 
 Each case compares the registered action template, the neighbors produced by the GitHub importer in memory, and the snapshot verdict and evidence used by the review API. A mismatch prints the expected and observed values and returns a nonzero exit code. The [fixture notes](evals/fixtures/github_actions/README.md) describe the query scope and fault-injection cases.

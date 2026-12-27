@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from aletheia.ontology import github_snapshot
-from evals.github_action_replay import replay
+from evals.github_action_replay import compare_candidate, replay
 from scripts.import_kubeblocks_github_dataset import GraphBuilder
 from scripts.register_kubeblocks_github_actions import ACTIONS
 
@@ -41,3 +41,34 @@ class GitHubActionReplayTest(unittest.TestCase):
             row = next(r for r in replay() if r["id"] == "pr-closes-issue")
             self.assertIn("trigger_condition", row["differences"])
             self.assertEqual(row["differences"]["trigger_status"], {"expected": "unmet", "actual": "met"})
+
+    def test_compare_candidate_uses_same_evidence_and_retains_unknown(self):
+        proposal = {"action": "RequestIssueLinkForOrphanedPullRequest",
+                    "trigger_condition": {"edge_type": "CLOSES", "direction": "has", "target_type": "Issue"}}
+        report = compare_candidate(proposal)
+        self.assertEqual(report["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
+        self.assertEqual((report["total"], report["unaffected"], report["baseline_failures"]), (12, 8, {}))
+        rows = {r["id"]: r for r in report["cases"]}
+        for row in rows.values():
+            for field in ("checked_records", "edge_direction", "evidence", "graph_neighbors"):
+                self.assertEqual(row["before"][field], row["after"][field])
+        self.assertEqual(rows["pr-closes-issue"]["after"]["deciding_checks"], ["state_check", "present_in_snapshot"])
+        self.assertEqual(rows["pr-field-omitted"]["after"]["trigger_status"], "unknown")
+        self.assertEqual(rows["pr-field-omitted"]["after"]["deciding_checks"], ["present_in_snapshot"])
+        self.assertEqual(report["baseline_condition"]["direction"], "lacks")
+
+    def test_identical_candidate_and_an_unavailable_relation(self):
+        proposal = {"action": "FlagUndocumentedIssueClosure",
+                    "trigger_condition": {"edge_type": "CLOSES", "direction": "lacks", "target_type": "PullRequest"}}
+        self.assertEqual(compare_candidate(proposal)["counts"], {"changed": 0, "unchanged": 3, "blocked": 0})
+        for override in ({"edge_type": "RESOLVES"}, {"target_type": "User"}):
+            updated = {**proposal, "trigger_condition": {**proposal["trigger_condition"], **override}}
+            report = compare_candidate(updated)
+            self.assertEqual(report["counts"], {"changed": 0, "unchanged": 0, "blocked": 3})
+            self.assertTrue(all(row["before"] and row["after"] is None and row["error"] for row in report["cases"]))
+
+    def test_malformed_candidate_is_rejected(self):
+        for proposal in (None, {}, {"action": "Unknown", "trigger_condition": {}},
+                         {"action": "SuggestAssigneeForIssue", "trigger_condition": {"direction": "has"}}):
+            with self.subTest(proposal=proposal), self.assertRaises(ValueError):
+                compare_candidate(proposal)

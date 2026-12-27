@@ -70,20 +70,91 @@ function RelatedClosingEvidence({ tenantId, type, number, artifact, language }) 
   );
 }
 
-function GitHubActionPreview({ condition, spec, ...props }) {
+function CandidateReplayReport({ tenant, action, condition, t }) {
+  const replay = useApiData("githubActionReplay", [tenant, action, condition]);
+  if (replay.error) return <p role="alert">{replay.error.message} <button type="button" className="btn sm" onClick={replay.refetch}>{t("Retry", "重试")}</button></p>;
+  if (!replay.data || replay.loading) return <p role="status">{t("Replaying fixed cases…", "正在回放固定案例…")}</p>;
+  const report = replay.data;
+  const verdicts = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
+  const checks = {
+    state_check: t("Object state", "对象状态"), missing_in_snapshot: t("Relation absent", "快照中缺少关系"),
+    present_in_snapshot: t("Relation present", "快照中存在关系"), has_label: t("Has a label", "至少一个标签"),
+    missing_before_merge: t("No review request before merge", "合并前未请求评审"),
+    present_before_merge: t("Review requested before merge", "合并前已请求评审"),
+    review_window_elapsed: t("Review window elapsed", "已过审核时间窗口"),
+  };
+  function reasons(answer) {
+    const headings = { met: t("satisfied", "已满足"), unmet: t("failed", "未满足"), unknown: t("needs evidence", "待补证") };
+    return headings[answer.trigger_status] + " · " + answer.deciding_checks.map(key => checks[key] || key).join(t(", ", "、"));
+  }
+  return <>
+    <p role="status">
+      {t("Fixed cases", "固定案例")} {report.total} · {t("Verdict changed", "判定变化")} {report.counts.changed}
+      {" · "}{t("Unchanged", "判定不变")} {report.counts.unchanged} · {t("Cannot evaluate", "无法评估")} {report.counts.blocked}
+      {" · "}{t("Other actions", "其他动作")} {report.unaffected}
+    </p>
+    {Object.keys(report.baseline_failures).length > 0 && <p role="alert">{t("Baseline failures", "基线偏差")} · {Object.keys(report.baseline_failures).join(", ")}</p>}
+    {report.cases.map(row => <details key={row.id}>
+      <summary>{row.subject_type} #{row.number} · {row.snapshot === "captured" ? t("Captured sample", "采集样本") : t("Field omitted", "字段缺失样本")}
+        {" · "}{row.after ? verdicts[row.before.trigger_status] + " → " + verdicts[row.after.trigger_status] : t("Cannot evaluate", "无法评估")}
+      </summary>
+      <p>{row.question}</p>
+      {row.before && <p>{t("Template reasons", "模板判定依据")} · {reasons(row.before)}</p>}
+      {row.after && <p>{t("Candidate reasons", "候选判定依据")} · {reasons(row.after)}</p>}
+      {row.error && <p>{report.baseline_failures[row.id]
+        ? t("The template result differs from the fixed answer.", "模板结果与固定预期不一致。")
+        : t("No validated evaluator covers this relation and target type.", "该关系与关联对象类型的组合尚无经过验证的试算规则。")}</p>}
+      {row.before && <p>{t("Template evidence", "模板快照证据")} · {row.before.evidence.length
+        ? row.before.evidence.map(edge => edge.user ? "@" + edge.user :
+          "PR #" + edge.pull_request + " → Issue #" + edge.issue + (edge.source ? " · " + edge.source.text : "")).join(" / ")
+        : t("No matching relation recorded", "未记录命中关系")}</p>}
+    </details>)}
+  </>;
+}
+
+function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language }) {
+  const t = (en, zh) => tXS(language, en, zh);
+  const [, relation, targetType] = spec;
+  const [condition, setCondition] = useStateXS(() => storedCondition ?? { edge_type: relation, direction: "has", target_type: targetType });
+  const [submitted, setSubmitted] = useStateXS(null);
+  function change(field, value) {
+    setCondition({ ...condition, [field]: value });
+    setSubmitted(null);
+  }
+  return <details style={{ marginBlock: 12 }}>
+    <summary>{t("Replay a candidate condition against the fixed baseline", "用固定业务案例回放候选条件")}</summary>
+    <p>{t("Template", "模板条件")} · lacks {relation} → {targetType}</p>
+    <form className="row-flex" style={{ flexWrap: "wrap" }} onSubmit={event => { event.preventDefault(); setSubmitted(condition); }}>
+      <label>{t("Candidate predicate", "候选条件")}
+        <select className="input" aria-label={t("Candidate predicate", "候选条件")} value={condition.direction} onChange={e => change("direction", e.target.value)}>
+          <option value="has">{t("Has relation", "存在关系")}</option>
+          <option value="lacks">{t("Lacks relation", "缺少关系")}</option>
+        </select>
+      </label>
+      <label>{t("Relation", "关系类型")}<input className="input" required value={condition.edge_type || ""} onChange={e => change("edge_type", e.target.value)} /></label>
+      <label>{t("Target type", "关联对象类型")}<input className="input" required value={condition.target_type || ""} onChange={e => change("target_type", e.target.value)} /></label>
+      <button className="btn sm" type="submit">{t("Run replay", "运行回放")}</button>
+    </form>
+    {submitted && <CandidateReplayReport key={JSON.stringify(submitted)} tenant={tenant} action={action} condition={submitted} t={t} />}
+  </details>;
+}
+
+function GitHubActionPreview({ action, condition, spec, ...props }) {
   const [subjectType, relation, targetType] = spec;
   const t = (en, zh) => tXS(props.language, en, zh);
+  const replay = <GitHubCandidateReplay tenant={props.tenantId} action={action} storedCondition={condition} spec={spec} language={props.language} />;
   if (condition != null && (condition.edge_type !== relation || condition.direction !== "lacks" || condition.target_type !== targetType)) {
     return <Panel title={t("Snapshot condition preview", "快照条件试算")}>
       <p role="status">{t("This action’s stored condition differs from the supported snapshot scenario.",
         "当前动作记录的触发条件与此快照场景不同，无法用该场景判定。")}</p>
       <code>{JSON.stringify(condition)}</code>
+      {replay}
     </Panel>;
   }
   const basis = condition == null
     ? t("Built-in scenario · this action version has no stored trigger_condition", "内置场景 · 此动作版本未记录 trigger_condition")
     : t("Stored trigger_condition", "动作版本已记录的 trigger_condition");
-  return <GitHubConditionPreview {...props} subjectType={subjectType} relation={relation} basis={basis} />;
+  return <>{replay}<GitHubConditionPreview {...props} subjectType={subjectType} relation={relation} basis={basis} /></>;
 }
 
 function GitHubConditionPreview({ tenantId, subjectType, relation, language, number, impact, filters, onSelect, basis }) {
@@ -761,7 +832,7 @@ function Ontology({ data, tenant, language }) {
                 {detailMode === "source" && (
                   <>
                     {tenantId === "kubeblocks-github-v1" && previewSpec && !isMock && !detailQ.loading && !detailQ.error && detailQ.data?.id === selectedId && (
-                      <GitHubActionPreview spec={previewSpec} condition={selected.payload?.trigger_condition} filters={currentSnapshot?.filters || {}} impact={snapshotImpact} number={snapshotNumber} onSelect={selectSnapshot} key={tenantId + canonicalKey} tenantId={tenantId} language={language} />
+                      <GitHubActionPreview action={selected.key} spec={previewSpec} condition={selected.payload?.trigger_condition} filters={currentSnapshot?.filters || {}} impact={snapshotImpact} number={snapshotNumber} onSelect={selectSnapshot} key={tenantId + canonicalKey} tenantId={tenantId} language={language} />
                     )}
                     <Panel eyebrow={tXS(language, "Canonical schema", "正式 schema")} title={tXS(language, "Definition payload", "定义 payload")} count={`v${selected.version}`} style={{ marginBottom: 16 }}>
                       <JsonView data={selected.payload || {}} />

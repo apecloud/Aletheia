@@ -54,6 +54,27 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
             filters.pop("tenant", None)
             self._send_json(self.repository.list_artifacts(tenant, filters))
             return
+        if parsed.path == "/api/ontology/github-action-replay":
+            if tenant.tenant_id != "kubeblocks-github-v1":
+                self._send_error(HTTPStatus.NOT_FOUND, "No GitHub replay for this tenant.")
+                return
+            from evals.github_action_replay import compare_candidate
+
+            query = parse_qs(parsed.query)
+            proposal = {
+                "action": query.get("action", [""])[0],
+                "trigger_condition": {k: query.get(k, [""])[0] for k in ("edge_type", "direction", "target_type")},
+            }
+            try:
+                report = compare_candidate(proposal)
+            except ValueError as exc:
+                self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            except OSError:
+                self._send_error(HTTPStatus.SERVICE_UNAVAILABLE, "Fixed GitHub replay fixtures unavailable.")
+                return
+            self._send_json(report)
+            return
         if parsed.path in ("/api/ontology/github-closes-preview", "/api/ontology/github-condition-preview"):
             if tenant.tenant_id != "kubeblocks-github-v1":
                 self._send_error(HTTPStatus.NOT_FOUND, "No GitHub snapshot for this tenant.")
