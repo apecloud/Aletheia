@@ -93,3 +93,13 @@ class GitHubActionReplayTest(unittest.TestCase):
                          {"action": "SuggestAssigneeForIssue", "trigger_condition": {"direction": "has"}}):
             with self.subTest(proposal=proposal), self.assertRaises(ValueError):
                 compare_candidate(proposal)
+
+    def test_candidate_names_and_conditions_are_normalized(self):
+        proposal = {"action": " RequestIssueLinkForOrphanedPullRequest ",
+                    "trigger_condition": {"edge_type": " CLOSES ", "direction": " has ",
+                                          "target_type": " Issue "}}
+        report = compare_candidate(proposal)
+        self.assertEqual(report["action"], "RequestIssueLinkForOrphanedPullRequest")
+        self.assertEqual(report["candidate_condition"], {"edge_type": "CLOSES", "direction": "has",
+                                                         "target_type": "Issue"})
+        self.assertEqual(report["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
