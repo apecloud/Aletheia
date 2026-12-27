@@ -249,7 +249,10 @@ function GitHubConditionPreview({ tenantId, subjectType, relation, language, num
               <a href={"https://github.com/apecloud/kubeblocks/pull/" + edge.pull_request}>PR #{edge.pull_request}</a>
               {" → CLOSES → "}
               <a href={"https://github.com/apecloud/kubeblocks/issues/" + edge.issue}>Issue #{edge.issue}</a>
-              {" "}{(subjectType === "Issue" || capturedIssues.has(edge.issue)) && (
+              <div>{edge.source ? (
+                <>{edge.source.field === "title" ? t("PR title", "PR 标题") : t("PR body", "PR 正文")} · <code style={{ whiteSpace: "pre-wrap" }}>{edge.source.text}</code></>
+              ) : t("Closing phrase unavailable in this snapshot.", "此快照未保留可核对的关闭语句。")}</div>
+              {(subjectType === "Issue" || capturedIssues.has(edge.issue)) && (
                 <RelatedClosingEvidence tenantId={tenantId} type={reverseType}
                     number={subjectType === "Issue" ? edge.pull_request : edge.issue}
                     artifact={reverseArtifact} language={language} />

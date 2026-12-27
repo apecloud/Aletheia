@@ -1,6 +1,7 @@
 """Read-only evidence for the KubeBlocks GitHub action review scenarios."""
 
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -15,6 +16,36 @@ RELATIONS = {
     "REVIEW_REQUESTED": ("PullRequest", "User"),
     "ASSIGNED_TO": ("Issue", "User"),
 }
+
+
+PR_BODY_EXCERPT_LIMIT = 500
+CLOSING_REFERENCE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s*#(\d+)", re.IGNORECASE)
+
+
+def closing_phrases(text, *, excerpt=False):
+    """First exact closing phrase for each issue in captured text."""
+    phrases = {}
+    if isinstance(text, str):
+        for match in CLOSING_REFERENCE.finditer(text):
+            # At the excerpt boundary the last digit may be only a prefix.
+            if excerpt and match.end() == len(text) == PR_BODY_EXCERPT_LIMIT:
+                continue
+            phrases.setdefault(int(match[1]), match[0])
+    return phrases
+
+
+def _closing_sources(pr):
+    body = closing_phrases(pr.get("body_excerpt"), excerpt=True)
+    saved = pr.get("closes_body_phrases")
+    if isinstance(saved, list):
+        for phrase in saved:
+            match = CLOSING_REFERENCE.fullmatch(phrase) if isinstance(phrase, str) else None
+            if match:
+                body[int(match[1])] = phrase
+    sources = {issue: {"field": "body", "text": phrase} for issue, phrase in body.items()}
+    for issue, phrase in closing_phrases(pr.get("title")).items():
+        sources[issue] = {"field": "title", "text": phrase}
+    return sources
 
 
 def _named_values(row, field, key):
@@ -158,8 +189,15 @@ def snapshot_preview(relation, subject_type, number=None, directory=SNAPSHOT_DIR
         return result
 
     result["checked_prs"] = result["checked_records"]
-    result["evidence"] = [
-        {"pull_request": other if incoming else number, "issue": number if incoming else other}
-        for other in neighbors
-    ]
+    evidence = []
+    pr_rows = {pr["number"]: pr for pr in prs} if incoming else {}
+    outgoing_sources = {} if incoming else _closing_sources(subject)
+    for other in neighbors:
+        pr_number, issue = (other, number) if incoming else (number, other)
+        sources = _closing_sources(pr_rows[pr_number]) if incoming else outgoing_sources
+        edge = {"pull_request": pr_number, "issue": issue}
+        if issue in sources:
+            edge["source"] = sources[issue]
+        evidence.append(edge)
+    result["evidence"] = evidence
     return result
