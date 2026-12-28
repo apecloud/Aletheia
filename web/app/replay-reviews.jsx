@@ -7,7 +7,8 @@ function downloadReplayJson(payload, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function ReplayReviewComparison({ tenant, report, verdicts, followUps, t }) {
+function ReplayReviewComparison({ tenant, report, verdicts, followUps, t, compareReviews = compareReplayReviews,
+  filenameSuffix = "comparison" }) {
   const [comparison, setComparison] = React.useState(null);
   const [loading, setLoading] = React.useState(false);
   const sequence = React.useRef(0);
@@ -32,7 +33,7 @@ function ReplayReviewComparison({ tenant, report, verdicts, followUps, t }) {
         try { return { source, data: JSON.parse(await file.text()) }; }
         catch { return { source, data: null }; }
       }));
-      if (selected === sequence.current) setComparison(compareReplayReviews(documents, tenant, report, followUps));
+      if (selected === sequence.current) setComparison(compareReviews(documents, tenant, report, followUps));
     } finally {
       if (selected === sequence.current) setLoading(false);
     }
@@ -54,11 +55,11 @@ function ReplayReviewComparison({ tenant, report, verdicts, followUps, t }) {
           {row.verdict_disagreement && " · " + t("Verdict disagreement", "判定分歧")}
           {row.follow_up_disagreement && " · " + t("Next-step disagreement", "处理分歧")}</summary>
         <p>{row.question}</p>
-        <p>{t("Candidate verdict", "候选判定")} · {verdicts[row.after.trigger_status]}</p>
+        <p>{t("Candidate verdict", "候选判定")} · {verdicts[row.after?.trigger_status || "unknown"]}</p>
         <ul>{row.reviews.map((review, index) => <li key={index}><strong>{verdicts[review.reviewed_verdict]} · {followUps[review.follow_up]}</strong>
           <p>{review.reason}</p><small>{review.sources.join(" / ")}</small></li>)}</ul>
       </details>)}
-      {comparison.cases.length > 0 && <button type="button" className="btn sm" onClick={() => downloadReplayJson(comparison, report.action + "-comparison.json")}>
+      {comparison.cases.length > 0 && <button type="button" className="btn sm" onClick={() => downloadReplayJson(comparison, (report.action || report.relation) + "-" + filenameSuffix + ".json")}>
         {t("Export comparison (JSON)", "导出对照结果（JSON）")}</button>}
     </>}
   </details>;

@@ -8,18 +8,16 @@ function sameReplayValue(expected, actual) {
     keys.every(key => Object.hasOwn(actual, key) && sameReplayValue(expected[key], actual[key]));
 }
 
-function compareReplayReviews(documents, tenant, report, followUps) {
-  const cases = new Map(report.cases.filter(row => row.review_revision && row.after).map(row => [row.id, row]));
+function compareReviewExports(documents, tenant, report, followUps, contract) {
+  const cases = new Map(report.cases.filter(contract.reviewable).map(row => [row.id, row]));
   const grouped = new Map();
   const issues = [];
   for (const { source, data } of documents) {
-    if (data?.schema_version !== 1 || data.kind === "replay_review_comparison" || !Array.isArray(data.cases) || !data.cases.length) {
+    if (data?.schema_version !== 1 || data.kind === contract.kind || !Array.isArray(data.cases) || !data.cases.length) {
       issues.push({ source, code: "invalid_file" });
       continue;
     }
-    if (data.tenant !== tenant || data.action !== report.action ||
-        !sameReplayValue(report.candidate_condition, data.candidate_condition) ||
-        !sameReplayValue(report.baseline_condition, data.baseline_condition)) {
+    if (data.tenant !== tenant || contract.other_comparison(report, data)) {
       issues.push({ source, code: "other_comparison" });
       continue;
     }
@@ -36,8 +34,9 @@ function compareReplayReviews(documents, tenant, report, followUps) {
       }
       const verdict = feedback?.reviewed_verdict;
       const followUp = feedback && Object.hasOwn(feedback, "follow_up") ? feedback.follow_up : "unassigned";
+      const candidateVerdict = contract.candidate_verdict(row);
       if (!["met", "unmet", "unknown"].includes(verdict) ||
-          feedback.decision !== (verdict === row.after.trigger_status ? "confirm" : "overturn") ||
+          feedback.decision !== (verdict === candidateVerdict ? "confirm" : "overturn") ||
           typeof feedback.reason !== "string" || !feedback.reason.trim() ||
           typeof followUp !== "string" || !Object.hasOwn(followUps, followUp) ||
           typeof feedback.saved_at !== "string" || !Number.isFinite(Date.parse(feedback.saved_at))) {
@@ -62,8 +61,35 @@ function compareReplayReviews(documents, tenant, report, followUps) {
       verdict_disagreement: new Set(reviews.map(r => r.reviewed_verdict)).size > 1,
       follow_up_disagreement: new Set(reviews.map(r => r.follow_up).filter(f => f !== "unassigned")).size > 1 });
   }
-  return { kind: "replay_review_comparison", schema_version: 1, tenant, action: report.action,
-    baseline_condition: report.baseline_condition, candidate_condition: report.candidate_condition, cases: results, issues };
+  return { kind: contract.kind, schema_version: 1, tenant, ...contract.result(report), cases: results, issues };
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { compareReplayReviews };
+function compareReplayReviews(documents, tenant, report, followUps) {
+  return compareReviewExports(documents, tenant, report, followUps, {
+    kind: "replay_review_comparison",
+    reviewable: row => row.review_revision && row.after,
+    candidate_verdict: row => row.after.trigger_status,
+    other_comparison: (report, data) => data.action !== report.action ||
+      !sameReplayValue(report.candidate_condition, data.candidate_condition) ||
+      !sameReplayValue(report.baseline_condition, data.baseline_condition),
+    result: report => ({ action: report.action, baseline_condition: report.baseline_condition,
+      candidate_condition: report.candidate_condition }),
+  });
+}
+
+function compareSchemaImpactReviews(documents, tenant, report, followUps) {
+  return compareReviewExports(documents, tenant, report, followUps, {
+    kind: "schema_impact_review_comparison",
+    reviewable: row => Boolean(row.review_revision),
+    candidate_verdict: row => row.after?.trigger_status || "unknown",
+    other_comparison: (report, data) => data.relation !== report.relation ||
+      !sameReplayValue(report.candidate_schema, data.candidate_schema) ||
+      !sameReplayValue(report.baseline_schema, data.baseline_schema),
+    result: report => ({ relation: report.relation, baseline_schema: report.baseline_schema,
+      candidate_schema: report.candidate_schema }),
+  });
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = { compareReplayReviews, compareSchemaImpactReviews };
+}

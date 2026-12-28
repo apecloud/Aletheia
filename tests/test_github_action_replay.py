@@ -89,6 +89,7 @@ class GitHubActionReplayTest(unittest.TestCase):
         self.assertEqual((report["total"], report["unaffected"]), (12, 5))
         for row in report["cases"]:
             self.assertEqual(row["after"]["trigger_condition"]["edge_type"], "RESOLVES")
+            self.assertTrue(row["review_revision"])
             for field in ("edge_direction", "checked_records", "graph_neighbors", "evidence", "checks", "trigger_status"):
                 self.assertEqual(row["before"][field], row["after"][field])
 
@@ -100,7 +101,7 @@ class GitHubActionReplayTest(unittest.TestCase):
         self.assertEqual(report["counts"], {"changed": 0, "unchanged": 0, "blocked": 7})
         self.assertTrue(all(row["after"] is None and
                             row["error"] == "No validated snapshot evaluator for the proposed edge signature."
-                            for row in report["cases"]))
+                            and row["review_revision"] for row in report["cases"]))
 
     def test_malformed_schema_change_is_rejected(self):
         proposals = (
