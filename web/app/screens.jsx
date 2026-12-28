@@ -270,11 +270,62 @@ function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language
   </details>;
 }
 
-function SchemaImpactReport({ report, language }) {
+function SchemaImpactReport({ tenant, report, language }) {
   const t = (en, zh) => tXS(language, en, zh);
   const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
   const statuses = { changed: t("Verdict changed", "判定变化"), unchanged: t("Unchanged", "判定不变"),
     blocked: t("Cannot evaluate", "无法评估") };
+  const followUps = {
+    unassigned: t("To triage", "待分类"), collect_evidence: t("Collect evidence", "补采数据"),
+    revise_rule: t("Revise rule", "调整规则"), none: t("No follow-up", "无需跟进"),
+  };
+  const reviewable = report.cases.filter(row => row.review_revision);
+  const [filter, setFilter] = useStateXS("all");
+  const storageKey = row => "aletheia.schema-impact-review.v1." + JSON.stringify([
+    tenant, report.relation, report.baseline_schema, report.candidate_schema, row.id, row.review_revision,
+  ]);
+  function readFeedback() {
+    const records = {};
+    for (const row of reviewable) {
+      try {
+        const item = JSON.parse(localStorage.getItem(storageKey(row)));
+        const candidateVerdict = row.after?.trigger_status || "unknown";
+        if (!item || typeof item.reason !== "string" || !item.reason.trim() ||
+            !["met", "unmet", "unknown"].includes(item.reviewed_verdict)) continue;
+        if (item.decision === (item.reviewed_verdict === candidateVerdict ? "confirm" : "overturn")) {
+          records[row.id] = { ...item, follow_up: Object.hasOwn(followUps, item.follow_up) ? item.follow_up : "unassigned" };
+        }
+      } catch { /* A missing or unreadable record can be reviewed again. */ }
+    }
+    return records;
+  }
+  const [feedback, setFeedback] = useStateXS(readFeedback);
+  useEffectXS(() => {
+    function sync(event) {
+      if (!event.key || reviewable.some(row => event.key === storageKey(row))) setFeedback(readFeedback());
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [tenant, report]);
+  function save(row, item) {
+    try { localStorage.setItem(storageKey(row), JSON.stringify(item)); }
+    catch { return false; }
+    setFeedback(previous => ({ ...previous, [row.id]: item }));
+    return true;
+  }
+  const followUpCounts = Object.fromEntries(Object.keys(followUps).map(key => [key, 0]));
+  for (const item of Object.values(feedback)) followUpCounts[item.follow_up]++;
+  const matchesFilter = row => filter === "all" || feedback[row.id]?.follow_up === filter;
+  const exportable = report.cases.filter(row => feedback[row.id] && matchesFilter(row));
+  function exportFeedback() {
+    const payload = {
+      schema_version: 1, tenant, relation: report.relation,
+      baseline_schema: report.baseline_schema, candidate_schema: report.candidate_schema,
+      follow_up_filter: filter,
+      cases: exportable.map(row => ({ ...row, feedback: feedback[row.id] })),
+    };
+    downloadReplayJson(payload, report.relation + "-schema-review" + (filter === "all" ? "" : "-" + filter) + ".json");
+  }
   function evidence(answer) {
     if (!answer?.evidence?.length) return t("No matching relation recorded", "未记录命中关系");
     return answer.evidence.map(edge => edge.user ? "@" + edge.user :
@@ -290,7 +341,22 @@ function SchemaImpactReport({ report, language }) {
     <p>{report.baseline_schema.name} · {report.baseline_schema.domain.join("|")} → {report.baseline_schema.range.join("|")}
       {" → "}{report.candidate_schema.name} · {report.candidate_schema.domain.join("|")} → {report.candidate_schema.range.join("|")}
       {report.signature_changed ? " · " + t("Signature changed", "签名变化") : " · " + t("Signature unchanged", "签名不变")}</p>
-    {report.cases.map(row => <details key={row.id}>
+    {(reviewable.length > 0 || Object.keys(feedback).length > 0) && <div className="row-flex" style={{ flexWrap: "wrap" }}>
+      <span role="status">{t("Reviewed in this browser", "此浏览器已审核")} {Object.keys(feedback).length}/{reviewable.length}</span>
+      {(Object.keys(feedback).length > 0 || filter !== "all") && <label>{t("Filter by next step", "按下一步处理筛选")}
+        <select className="input" aria-label={t("Filter by next step", "按下一步处理筛选")} value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">{t("All cases", "全部案例")} ({report.cases.length})</option>
+          {Object.entries(followUps).map(([key, label]) => <option key={key} value={key}>{label} ({followUpCounts[key]})</option>)}
+        </select>
+      </label>}
+      <button type="button" className="btn sm" disabled={!exportable.length} onClick={exportFeedback}>
+        {filter === "all" ? t("Export reviews (JSON)", "导出审核意见（JSON）") : t("Export matching reviews (JSON)", "导出筛选结果（JSON）")}
+      </button>
+    </div>}
+    {reviewable.length > 0 && <ReplayReviewComparison tenant={tenant} report={report} verdicts={labels}
+      followUps={followUps} t={t} compareReviews={compareSchemaImpactReviews} filenameSuffix="schema-comparison" />}
+    {filter !== "all" && !exportable.length && <p role="status">{t("No reviews with this next step.", "没有此类审核意见。")}</p>}
+    {report.cases.map(row => <details key={row.id} hidden={filter !== "all" && !matchesFilter(row)}>
       <summary>{row.subject_type} #{row.number} · {row.snapshot === "captured" ? t("Captured sample", "采集样本") : t("Field omitted", "字段缺失样本")}
         {" · "}{statuses[row.status]}</summary>
       <p>{row.question}</p>
@@ -299,6 +365,9 @@ function SchemaImpactReport({ report, language }) {
       {row.error && <p role="alert">{row.error}</p>}
       <p>{t("Baseline evidence", "基线证据")} · {evidence(row.before)}</p>
       {row.after && <p>{t("Candidate evidence", "候选证据")} · {evidence(row.after)}</p>}
+      {row.review_revision && <CaseFeedbackForm key={feedback[row.id]?.saved_at || "new"} saved={feedback[row.id]}
+        candidateVerdict={row.after?.trigger_status || "unknown"} verdicts={labels}
+        followUps={followUps} onSave={item => save(row, item)} t={t} />}
     </details>)}
     <button type="button" className="btn sm" onClick={() => downloadReplayJson(report, report.relation + "-schema-impact.json")}>
       {t("Export impact report (JSON)", "导出影响报告（JSON）")}
@@ -343,7 +412,7 @@ function SchemaImpactUsingApi({ tenant, change, language }) {
   if (impact.error) return <p role="alert">{impact.error.message}
     <button type="button" className="btn sm" onClick={impact.refetch}>{t("Retry", "重试")}</button></p>;
   if (!impact.data || impact.loading) return <p role="status">{t("Replaying schema impact…", "正在回放 Schema 影响…")}</p>;
-  return <SchemaImpactReport report={impact.data} language={language} />;
+  return <SchemaImpactReport tenant={tenant} report={impact.data} language={language} />;
 }
 
 function GitHubActionPreview({ action, condition, spec, ...props }) {

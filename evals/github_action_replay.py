@@ -174,9 +174,18 @@ def compare_schema_change(proposal):
             "subject_type": row["subject_type"], "number": row["number"], "status": status,
             "before": row["actual"], "after": after, "error": error,
         }
-        if after is not None:
-            payload = json.dumps(case, sort_keys=True, separators=(",", ":")).encode()
-            case["review_revision"] = hashlib.sha256(payload).hexdigest()
+        revision_payload = {
+            "relation": relation,
+            "baseline_schema": {"name": relation, "domain": old_domain, "range": old_range},
+            "candidate_schema": candidate,
+            "case": {
+                "id": row["id"], "question": row["question"], "snapshot": row["snapshot"],
+                "subject_type": row["subject_type"], "number": row["number"],
+                "before": row["actual"], "after": after, "error": error,
+            },
+        }
+        case["review_revision"] = hashlib.sha256(json.dumps(
+            revision_payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         cases.append(case)
 
     return {

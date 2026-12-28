@@ -48,6 +48,8 @@ A rename with the same `PullRequest → Issue` signature reruns only the seven a
 
 In the review UI, open one of the structured actions and expand **Replay a candidate relation schema change**. The form initializes a same-signature rename, keeps the comparison in shareable URL parameters, shows each affected case with baseline and candidate evidence, and exports the complete JSON report.
 
+Every schema-impact case has a stable review revision, including cases blocked by an unsupported signature. Reviewers can confirm or overturn the three-state verdict, assign a next step, save the reason in browser-local review storage, export selected reviews, and compare multiple exported files. The comparison reports verdict and follow-up disagreements while rejecting exports from another tenant, relation or edge signature.
+
 For a case with a candidate verdict, choose **Confirm candidate verdict** or **Overturn candidate verdict**, enter a reason and save. An overturned verdict also requires a different three-state result. The browser stores feedback for that tenant, action and edition of the case. Changes to the candidate, question, verdict or replay evidence require a fresh review. **Export feedback (JSON)** downloads the saved cases for the current comparison with both sets of evidence and the reviewer’s reasons. Clearing this site's browser data removes local feedback.
 
 Use **Next step** to mark a reviewed case for evidence collection, a rule change, or no follow-up. Older reviews and cases saved without a next step appear under **To triage**. The filter shows counts for this comparison and lets you export just the matching saved reviews with their reasons and evidence. Select **All cases** to see the unreviewed cases again.
