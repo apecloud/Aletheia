@@ -192,7 +192,7 @@ python -m aletheia.domain_pack list
 python -m aletheia.domain_pack validate kubeblocks-github
 ```
 
-The API exposes the tenant-scoped catalog at `/api/domain-packs`, details at `/api/domain-packs/kubeblocks-github`, and read-only action trials at `/api/domain-packs/{pack_id}/actions/{action_name}/trial`.
+The API exposes the tenant-scoped catalog at `/api/domain-packs`, details at `/api/domain-packs/{pack_id}`, and read-only action trials at `/api/domain-packs/{pack_id}/actions/{action_name}/trial`. Pack details include declared actions and pinned competency questions. GitHub trials still require an approved canonical edge artifact; table trials require a validated runtime edge mapping. The ontology page renders a read-only business-question trial when the tenant has a table-snapshot pack.
 
 Run the read-only baseline from the repository root using the project Python environment.
 

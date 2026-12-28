@@ -291,6 +291,41 @@ class ServerApiContractTest(unittest.TestCase):
         self.assertIn(pr["result"]["evidence"][0], issue["result"]["evidence"])
         self.assertEqual(self._request_error(f"{base}/Unknown/trial?tenant={tenant_id}")[0], HTTPStatus.NOT_FOUND)
 
+    def test_table_snapshot_action_trial_is_tenant_scoped_and_bidirectional(self):
+        tenant_id = "fraud-ecommerce-v1"
+        self.review_repository.tenant_registry.tenant = FakeTenant(
+            tenant_id=tenant_id,
+            namespace="fraud_ecommerce_v1",
+            display_name="Ecommerce Payment Fraud",
+            graph_database="fraud_ecommerce_kg",
+        )
+        _, _, catalog = self._request_json(f"/api/domain-packs?tenant={tenant_id}")
+        self.assertEqual([row["id"] for row in catalog["packs"]], ["fraud-ecommerce"])
+        _, _, detail = self._request_json(f"/api/domain-packs/fraud-ecommerce?tenant={tenant_id}")
+        self.assertEqual([row["name"] for row in detail["pack"]["actions"]], [
+            "FlagTransactionWithoutSourceIp", "AuditSourceIpUsage",
+            "EscalateConfirmedFraudCluster", "RemediateMissingDeviceInventory",
+        ])
+        self.assertEqual(len(detail["pack"]["competency_questions"]), 5)
+        base = "/api/domain-packs/fraud-ecommerce/actions"
+        outgoing_action = quote("FlagTransactionWithoutSourceIp")
+        _, _, outgoing = self._request_json(
+            f"{base}/{outgoing_action}/trial?tenant={tenant_id}&type=Transaction&number=1"
+        )
+        incoming_action = quote("AuditSourceIpUsage")
+        _, _, incoming = self._request_json(
+            f"{base}/{incoming_action}/trial?tenant={tenant_id}&type=IpRange&number=100001"
+        )
+        omitted_action = quote("FlagTransactionWithoutSourceIp")
+        _, _, omitted = self._request_json(
+            f"{base}/{omitted_action}/trial?tenant={tenant_id}&type=Transaction&number=1&snapshot=field_omitted"
+        )
+        self.assertEqual(outgoing["result"]["edge_direction"], "outgoing")
+        self.assertEqual(outgoing["result"]["evidence"][0]["target"], 100001)
+        self.assertEqual(incoming["result"]["edge_direction"], "incoming")
+        self.assertEqual(incoming["result"]["evidence"][0]["source"], 1)
+        self.assertEqual(omitted["result"]["trigger_status"], "unknown")
+
     def test_ontology_catalog_maps_ui_query_aliases_to_repository_filters(self):
         query = urlencode({"tenant": "tenant-a", "kind": "object", "q": "Customer"})
 

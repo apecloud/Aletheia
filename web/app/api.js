@@ -354,12 +354,23 @@
       }));
     },
 
-    async domainPackActionTrial(tenant, action, type, relation, number) {
+    async domainPackActionTrial(tenant, action, type, relation, number, packId = "kubeblocks-github", snapshot = "") {
       const params = { action, type };
       if (relation) params.relation = relation;
       if (number) params.number = number;
-      const data = await fetchJson(withTenantQs(`/api/domain-packs/kubeblocks-github/actions/${encodeURIComponent(action)}/trial`, tenant, params));
+      if (snapshot) params.snapshot = snapshot;
+      const data = await fetchJson(withTenantQs(`/api/domain-packs/${encodeURIComponent(packId)}/actions/${encodeURIComponent(action)}/trial`, tenant, params));
       return data.result;
+    },
+
+    async domainPacks(tenant) {
+      const data = await fetchJson(withTenantQs("/api/domain-packs", tenant));
+      return data.packs || [];
+    },
+
+    async domainPack(tenant, packId) {
+      const data = await fetchJson(withTenantQs(`/api/domain-packs/${encodeURIComponent(packId)}`, tenant));
+      return data.pack || null;
     },
 
     async githubConditionPreview(tenant, type, relation, number) {
