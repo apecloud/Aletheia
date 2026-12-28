@@ -373,6 +373,19 @@
       return data.pack || null;
     },
 
+    async domainPackSchemaImpact(tenant, packId, relation, candidate) {
+      return fetchJson(withTenantQs(`/api/domain-packs/${encodeURIComponent(packId)}/actions/${encodeURIComponent(relation)}/schema-impact`, tenant, {
+        relation,
+        candidate_name: candidate.name,
+        domain: candidate.domain.join(","),
+        range: candidate.range.join(","),
+      }));
+    },
+
+    async domainPackConditionImpact(tenant, packId, action, condition) {
+      return fetchJson(withTenantQs(`/api/domain-packs/${encodeURIComponent(packId)}/actions/${encodeURIComponent(action)}/condition-impact`, tenant, condition));
+    },
+
     async githubConditionPreview(tenant, type, relation, number) {
       const params = { type, relation };
       if (number) params.number = number;

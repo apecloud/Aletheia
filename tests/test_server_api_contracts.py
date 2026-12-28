@@ -306,7 +306,7 @@ class ServerApiContractTest(unittest.TestCase):
             "FlagTransactionWithoutSourceIp", "AuditSourceIpUsage",
             "EscalateConfirmedFraudCluster", "RemediateMissingDeviceInventory",
         ])
-        self.assertEqual(len(detail["pack"]["competency_questions"]), 5)
+        self.assertEqual(len(detail["pack"]["competency_questions"]), 6)
         base = "/api/domain-packs/fraud-ecommerce/actions"
         outgoing_action = quote("FlagTransactionWithoutSourceIp")
         _, _, outgoing = self._request_json(
@@ -325,6 +325,34 @@ class ServerApiContractTest(unittest.TestCase):
         self.assertEqual(incoming["result"]["edge_direction"], "incoming")
         self.assertEqual(incoming["result"]["evidence"][0]["source"], 1)
         self.assertEqual(omitted["result"]["trigger_status"], "unknown")
+        _, _, detail = self._request_json(f"/api/domain-packs/fraud-ecommerce?tenant={tenant_id}")
+        self.assertEqual(detail["pack"]["edge_types"]["FROM_IP_RANGE"]["domain"], ["Transaction"])
+
+    def test_table_snapshot_ontology_change_replay_is_read_only(self):
+        tenant_id = "fraud-ecommerce-v1"
+        self.review_repository.tenant_registry.tenant = FakeTenant(
+            tenant_id=tenant_id, namespace="fraud_ecommerce_v1",
+            display_name="Ecommerce Payment Fraud", graph_database="fraud_ecommerce_kg",
+        )
+        base = "/api/domain-packs/fraud-ecommerce/actions"
+        relation = quote("FROM_IP_RANGE")
+        _, _, rename = self._request_json(
+            f"{base}/{relation}/schema-impact?tenant={tenant_id}"
+            f"&relation={relation}&candidate_name=MAPS_TO_IP&domain=Transaction&range=IpRange"
+        )
+        self.assertEqual(rename["counts"], {"changed": 0, "unchanged": 6, "blocked": 0})
+        _, _, endpoint = self._request_json(
+            f"{base}/{relation}/schema-impact?tenant={tenant_id}&relation={relation}"
+            "&candidate_name=FROM_IP_RANGE&domain=Transaction&range=Country"
+        )
+        self.assertEqual(endpoint["counts"]["blocked"], 6)
+        action = quote("FlagTransactionWithoutSourceIp")
+        condition = urlencode({
+            "subject_type": "Transaction", "edge_orientation": "outgoing",
+            "edge_type": "FROM_IP_RANGE", "direction": "has", "target_type": "IpRange",
+        })
+        _, _, changed = self._request_json(f"{base}/{action}/condition-impact?tenant={tenant_id}&{condition}")
+        self.assertEqual(changed["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
 
     def test_ontology_catalog_maps_ui_query_aliases_to_repository_filters(self):
         query = urlencode({"tenant": "tenant-a", "kind": "object", "q": "Customer"})

@@ -666,6 +666,9 @@ function TableSnapshotTrial({ tenantId, language }) {
   const [questionId, setQuestionId] = useStateXS("");
   const [subjectId, setSubjectId] = useStateXS("");
   const [snapshot, setSnapshot] = useStateXS("");
+  const [candidateName, setCandidateName] = useStateXS("");
+  const [candidateDirection, setCandidateDirection] = useStateXS("");
+  const [impactRequest, setImpactRequest] = useStateXS(null);
   const packsQuery = useApiData("domainPacks", [tenantId]);
   const tablePacks = (packsQuery.data || []).filter(pack => pack.source_kind === "table_snapshot");
   const packId = tablePacks[0]?.id || "";
@@ -673,7 +676,9 @@ function TableSnapshotTrial({ tenantId, language }) {
   const pack = packQuery.data;
   const questions = pack?.competency_questions || [];
   const question = questions.find(row => row.id === questionId) || questions[0];
+  const baselineCondition = pack?.actions.find(action => action.name === question?.action)?.trigger_condition || null;
   const scopedSnapshot = snapshot || question?.snapshot || "";
+  const relation = question?.expected?.relation || baselineCondition?.edge_type || "";
   const trialQuery = useApiData("domainPackActionTrial", [
     tenantId, question?.action || "", question?.subject_type || "", "", subjectId,
     packId, scopedSnapshot,
@@ -682,6 +687,19 @@ function TableSnapshotTrial({ tenantId, language }) {
   const labels = {
     met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足"),
   };
+  const impactMode = impactRequest?.mode || "";
+  const impactQuery = useApiData(
+    impactMode === "schema" ? "domainPackSchemaImpact" : "domainPackConditionImpact",
+    impactMode === "schema" ? [
+      tenantId, packId, impactRequest.relation,
+      { name: impactRequest.candidateName, domain: pack.edge_types[relation]?.domain || [],
+        range: pack.edge_types[relation]?.range || [] },
+    ] : [
+      tenantId, packId, impactRequest.action,
+      { ...impactRequest.baselineCondition, direction: impactRequest.direction },
+    ],
+    { enabled: !!impactMode && !!pack },
+  );
   if (packsQuery.data && !tablePacks.length) return null;
 
   function usePinnedCase(event) {
@@ -724,6 +742,53 @@ function TableSnapshotTrial({ tenantId, language }) {
       <p className="mono" style={{ color: "var(--muted)" }}>
         {question.subject_type} · {question.action} · {scopedSnapshot}
       </p>
+      <form className="row-flex" style={{ flexWrap: "wrap", marginTop: 10 }} onSubmit={event => {
+        event.preventDefault();
+        setImpactRequest({
+          mode: "schema", relation, action: question.action,
+          candidateName: candidateName || relation + "_NEXT", baselineCondition,
+          direction: candidateDirection || baselineCondition?.direction || "",
+        });
+      }}>
+        <label>{t("Candidate relation", "候选关系")}
+          <input className="input" value={candidateName} onChange={event => setCandidateName(event.target.value)}
+                 placeholder={relation + "_NEXT"} aria-label={t("Candidate relation", "候选关系")} />
+        </label>
+        <label>{t("Candidate direction", "候选方向")}
+          <select className="input" value={candidateDirection} onChange={event => setCandidateDirection(event.target.value)}
+                  aria-label={t("Candidate direction", "候选方向")}>
+            <option value="">{t("Keep", "保持")} {baselineCondition?.direction || ""}</option>
+            <option value="lacks">lacks</option>
+            <option value="has">has</option>
+          </select>
+        </label>
+        <button className="btn sm" type="submit">{t("Replay impact", "回放影响")}</button>
+      </form>
+      {impactQuery.loading && <p role="status">{t("Replaying ontology impact…", "正在回放本体影响…")}</p>}
+      {impactQuery.error && <p role="alert">{impactQuery.error.message}</p>}
+      {impactQuery.data && <>
+        <p style={{ marginTop: 10 }}>
+          <strong>{t("Impact", "影响")}</strong> · {t("Changed", "变化")} {impactQuery.data.counts.changed}
+          {" · "}{t("Unchanged", "不变")} {impactQuery.data.counts.unchanged}
+          {" · "}{t("Blocked", "阻塞")} {impactQuery.data.counts.blocked}
+          {" · "}{t("Outside scope", "范围外")} {impactQuery.data.unaffected}
+        </p>
+        <div style={{ display: "grid", gap: 8 }}>
+          {impactQuery.data.cases.map(row => {
+            const verdict = labels[row.before.trigger_status] + " → " +
+              (row.after ? labels[row.after.trigger_status] : t("Blocked", "阻塞"));
+            return <details key={row.id}>
+              <summary>{row.id} · {verdict}</summary>
+              <p>{row.question}</p>
+              {row.error && <p role="alert">{row.error}</p>}
+              {row.after && <pre className="mono" style={{ whiteSpace: "pre-wrap" }}>
+                {JSON.stringify({relation: row.after.relation, trigger_status: row.after.trigger_status,
+                  condition_direction: row.after.condition_direction, evidence: row.after.evidence}, null, 2)}
+              </pre>}
+            </details>;
+          })}
+        </div>
+      </>}
       {trialQuery.loading && <p role="status">{t("Running read-only trial…", "正在运行只读试算…")}</p>}
       {trialQuery.error && <p role="alert">{trialQuery.error.message}</p>}
       {result && <>

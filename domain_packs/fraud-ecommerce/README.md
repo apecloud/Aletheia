@@ -19,3 +19,8 @@ Rebuild the pinned snapshots only when the local source files are present:
 python scripts/prepare_fraud_ecommerce_domain_pack.py
 python -m evals.fraud_action_replay
 ```
+
+Impact replay is read-only. Rename `FROM_IP_RANGE` or change its action
+direction through the ontology page to see per-case verdict changes before
+approval. A candidate endpoint signature without a matching runtime field
+mapping is blocked case-by-case.

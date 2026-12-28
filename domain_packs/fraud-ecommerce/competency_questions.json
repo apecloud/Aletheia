@@ -66,6 +66,21 @@
     }
   },
   {
+    "id": "transaction-source-field-omitted-has-direction",
+    "question": "故障注入：当动作断言存在来源区间时，字段缺失是否仍保持证据不足？",
+    "snapshot": "field_omitted",
+    "action": "FlagTransactionWithoutSourceIp",
+    "subject_type": "Transaction",
+    "number": 1,
+    "expected": {
+      "subject_type": "Transaction", "number": 1, "relation": "FROM_IP_RANGE", "edge_direction": "outgoing",
+      "state_check": "met", "missing_in_snapshot": "unknown", "missing_in_history": "unknown",
+      "checked_records": 7, "trigger_status": "unknown",
+      "deciding_checks": ["missing_in_snapshot"], "when_present_status": "unknown",
+      "when_present_deciding_checks": ["present_in_snapshot"], "evidence": []
+    }
+  },
+  {
     "id": "ip-range-reverse-scan-incomplete",
     "question": "故障注入：反查区间 100001 时任一交易字段缺失，反向结论是否仍可确认？",
     "snapshot": "field_omitted",
