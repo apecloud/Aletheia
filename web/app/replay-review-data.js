@@ -90,6 +90,35 @@ function compareSchemaImpactReviews(documents, tenant, report, followUps) {
   });
 }
 
+function compareTableImpactReviews(documents, tenant, report, followUps) {
+  const contract = report.action
+    ? {
+        kind: "table_condition_impact_review_comparison",
+        other_comparison: (report, data) => data.pack_id !== report.pack_id ||
+          data.action !== report.action ||
+          !sameReplayValue(report.candidate_condition, data.candidate_condition) ||
+          !sameReplayValue(report.baseline_condition, data.baseline_condition),
+        result: report => ({ pack_id: report.pack_id, action: report.action,
+          baseline_condition: report.baseline_condition, candidate_condition: report.candidate_condition }),
+      }
+    : {
+        kind: "table_schema_impact_review_comparison",
+        other_comparison: (report, data) => data.pack_id !== report.pack_id ||
+          data.relation !== report.relation ||
+          !sameReplayValue(report.candidate_schema, data.candidate_schema) ||
+          !sameReplayValue(report.baseline_schema, data.baseline_schema),
+        result: report => ({ pack_id: report.pack_id, relation: report.relation,
+          baseline_schema: report.baseline_schema, candidate_schema: report.candidate_schema }),
+      };
+  return compareReviewExports(documents, tenant, report, followUps, {
+    kind: contract.kind,
+    reviewable: row => Boolean(row.review_revision),
+    candidate_verdict: row => row.after?.trigger_status || "unknown",
+    other_comparison: contract.other_comparison,
+    result: contract.result,
+  });
+}
+
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { compareReplayReviews, compareSchemaImpactReviews };
+  module.exports = { compareReplayReviews, compareSchemaImpactReviews, compareTableImpactReviews };
 }

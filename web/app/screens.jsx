@@ -700,6 +700,51 @@ function TableSnapshotTrial({ tenantId, language }) {
     ],
     { enabled: !!impactMode && !!pack },
   );
+  const followUps = {
+    unassigned: t("To triage", "待分类"), collect_evidence: t("Collect evidence", "补采数据"),
+    revise_rule: t("Revise rule", "调整规则"), none: t("No follow-up", "无需跟进"),
+  };
+  const impactReport = impactQuery.data;
+  const reviewable = (impactReport?.cases || []).filter(row => row.review_revision);
+  const storageKey = row => "aletheia.table-impact-review.v1." + JSON.stringify([
+    tenantId, impactReport?.pack_id, impactReport?.action ? "condition" : "schema",
+    impactReport?.action || impactReport?.relation,
+    impactReport?.baseline_condition || impactReport?.baseline_schema,
+    impactReport?.candidate_condition || impactReport?.candidate_schema,
+    row.id, row.review_revision,
+  ]);
+  function readFeedback() {
+    const records = {};
+    for (const row of reviewable) {
+      try {
+        const item = JSON.parse(localStorage.getItem(storageKey(row)));
+        const candidateVerdict = row.after?.trigger_status || "unknown";
+        if (!item || typeof item.reason !== "string" || !item.reason.trim() ||
+            !["met", "unmet", "unknown"].includes(item.reviewed_verdict)) continue;
+        if (item.decision === (item.reviewed_verdict === candidateVerdict ? "confirm" : "overturn")) {
+          records[row.id] = { ...item, follow_up: Object.hasOwn(followUps, item.follow_up) ? item.follow_up : "unassigned" };
+        }
+      } catch { /* A missing or unreadable record can be reviewed again. */ }
+    }
+    return records;
+  }
+  const [feedback, setFeedback] = useStateXS(() => impactQuery.data ? readFeedback() : {});
+  useEffectXS(() => {
+    if (impactReport) setFeedback(readFeedback());
+  }, [tenantId, impactReport]);
+  useEffectXS(() => {
+    function sync(event) {
+      if (!event.key || reviewable.some(row => event.key === storageKey(row))) setFeedback(readFeedback());
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [tenantId, impactReport]);
+  function saveImpactReview(row, item) {
+    try { localStorage.setItem(storageKey(row), JSON.stringify(item)); }
+    catch { return false; }
+    setFeedback(previous => ({ ...previous, [row.id]: item }));
+    return true;
+  }
   if (packsQuery.data && !tablePacks.length) return null;
 
   function usePinnedCase(event) {
@@ -773,6 +818,27 @@ function TableSnapshotTrial({ tenantId, language }) {
           {" · "}{t("Blocked", "阻塞")} {impactQuery.data.counts.blocked}
           {" · "}{t("Outside scope", "范围外")} {impactQuery.data.unaffected}
         </p>
+        <div className="row-flex" style={{ flexWrap: "wrap", marginBottom: 8 }}>
+          <span role="status">{t("Reviewed in this browser", "此浏览器已审核")}
+            {Object.keys(feedback).length}/{reviewable.length}</span>
+          <button type="button" className="btn sm" disabled={!Object.keys(feedback).length}
+                  onClick={() => {
+                    const payload = {
+                      schema_version: 1, tenant: tenantId, pack_id: impactReport.pack_id,
+                      ...(impactReport.action
+                        ? { action: impactReport.action, baseline_condition: impactReport.baseline_condition,
+                            candidate_condition: impactReport.candidate_condition }
+                        : { relation: impactReport.relation, baseline_schema: impactReport.baseline_schema,
+                            candidate_schema: impactReport.candidate_schema }),
+                      cases: reviewable.filter(row => feedback[row.id]).map(row => ({ ...row, feedback: feedback[row.id] })),
+                    };
+                    downloadReplayJson(payload, impactReport.pack_id + "-table-impact-review.json");
+                  }}>
+            {t("Export reviews (JSON)", "导出审核意见（JSON）")}
+          </button>
+        </div>
+        {reviewable.length > 0 && <ReplayReviewComparison tenant={tenantId} report={impactReport} verdicts={labels}
+          followUps={followUps} t={t} compareReviews={compareTableImpactReviews} filenameSuffix="table-impact-comparison" />}
         <div style={{ display: "grid", gap: 8 }}>
           {impactQuery.data.cases.map(row => {
             const verdict = labels[row.before.trigger_status] + " → " +
@@ -785,6 +851,10 @@ function TableSnapshotTrial({ tenantId, language }) {
                 {JSON.stringify({relation: row.after.relation, trigger_status: row.after.trigger_status,
                   condition_direction: row.after.condition_direction, evidence: row.after.evidence}, null, 2)}
               </pre>}
+              {row.review_revision && <CaseFeedbackForm key={feedback[row.id]?.saved_at || "new"}
+                saved={feedback[row.id]} candidateVerdict={row.after?.trigger_status || "unknown"}
+                verdicts={labels} followUps={followUps}
+                onSave={item => saveImpactReview(row, item)} t={t} />}
             </details>;
           })}
         </div>
