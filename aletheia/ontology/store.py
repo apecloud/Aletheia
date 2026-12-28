@@ -194,6 +194,32 @@ class ArtifactReviewEvent(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class ReplayCaseReview(Base):
+    __tablename__ = "aletheia_replay_case_reviews"
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id", "pack_id", "candidate_kind", "candidate_key",
+            "candidate_hash", "case_id", "case_revision", "reviewer",
+            name="uq_aletheia_replay_reviews_project_candidate_case_reviewer",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(String(255), nullable=False, default="default")
+    pack_id = Column(String(255), nullable=False)
+    candidate_kind = Column(String(50), nullable=False)
+    candidate_key = Column(String(255), nullable=False)
+    candidate_hash = Column(String(64), nullable=False)
+    case_id = Column(String(255), nullable=False)
+    case_revision = Column(String(128), nullable=False)
+    decision = Column(String(50), nullable=False)
+    reviewed_verdict = Column(String(50), nullable=False)
+    reason = Column(Text, nullable=False)
+    follow_up = Column(String(50), nullable=False, default="unassigned")
+    reviewer = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
 class WebEnrichmentRun(Base):
     __tablename__ = "aletheia_web_enrichment_runs"
 

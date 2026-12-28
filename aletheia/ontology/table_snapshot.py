@@ -184,7 +184,12 @@ def compare_schema_change(pack: DomainPack, proposal):
             payload = json.dumps(case, sort_keys=True, separators=(",", ":")).encode()
             case["review_revision"] = hashlib.sha256(payload).hexdigest()
         cases.append(case)
+    candidate_context = {"pack_id": pack.id, "relation": relation,
+                         "baseline": {"name": relation, "domain": pack.edge_types[relation]["domain"],
+                                      "range": pack.edge_types[relation]["range"]},
+                         "candidate": candidate}
     return {
+        "candidate_hash": hashlib.sha256(json.dumps(candidate_context, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
         "pack_id": pack.id,
         "relation": relation,
         "baseline_schema": {"name": relation, "domain": pack.edge_types[relation]["domain"],
@@ -270,7 +275,11 @@ def compare_condition_change(pack: DomainPack, proposal):
             payload = json.dumps(case, sort_keys=True, separators=(",", ":")).encode()
             case["review_revision"] = hashlib.sha256(payload).hexdigest()
         cases.append(case)
+    candidate_context = {"pack_id": pack.id, "action": action["name"],
+                         "baseline": dict(action["trigger_condition"]),
+                         "candidate": candidate_condition}
     return {
+        "candidate_hash": hashlib.sha256(json.dumps(candidate_context, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
         "pack_id": pack.id, "action": action["name"],
         "baseline_condition": dict(action["trigger_condition"]),
         "candidate_condition": candidate_condition,

@@ -147,6 +147,7 @@ class FraudTableSnapshotTrialTest(unittest.TestCase):
             "relation": "FROM_IP_RANGE",
             "candidate": {"name": "MAPS_TO_IP", "domain": ["Transaction"], "range": ["IpRange"]},
         })
+        self.assertRegex(report["candidate_hash"], r"^[0-9a-f]{64}$")
         self.assertEqual(report["counts"], {"changed": 0, "unchanged": 6, "blocked": 0})
         self.assertTrue(all(row["after"]["relation"] == "MAPS_TO_IP" for row in report["cases"]))
         self.assertTrue(all(row["before"]["evidence"] == row["after"]["evidence"] for row in report["cases"]))

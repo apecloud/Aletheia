@@ -1,5 +1,6 @@
 import json
 import re
+import tempfile
 import threading
 import unittest
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from urllib.parse import quote
 from urllib.request import ProxyHandler, Request, build_opener
 
 from aletheia.ontology.github_snapshot import snapshot_preview
+from aletheia.interfaces.api.repositories.review import ReviewRepository
 from aletheia.interfaces.api.server import AletheiaServerHandler, LocalThreadingHTTPServer
 
 
@@ -21,6 +23,7 @@ class FakeTenant:
     namespace: str = "tenant_a"
     display_name: str = "Tenant A"
     graph_database: str = "tenant_a_graph"
+    metadata_db_url: str = "sqlite:///:memory:"
 
     def public_dict(self):
         return {
@@ -86,6 +89,23 @@ class FakeReviewRepository:
             "canonical": {"status": "draft", "tenant_id": tenant.tenant_id},
             "used_by": [],
         }
+
+    def save_replay_case_review(self, tenant, payload):
+        review = {
+            "case_id": payload["case_id"], "case_revision": payload["case_revision"],
+            "decision": payload["review"]["decision"],
+            "reviewed_verdict": payload["review"]["reviewed_verdict"],
+            "reason": payload["review"]["reason"],
+            "follow_up": payload["review"].get("follow_up", "unassigned"),
+            "reviewer": payload["reviewer"], "saved_at": "2026-12-28T00:00:00Z",
+        }
+        self.last_replay_review = {**payload, "tenant_id": tenant.tenant_id}
+        return {"review": review, "reviews": [review], "candidate_hash": payload["candidate_hash"]}
+
+    def list_replay_case_reviews(self, tenant, pack_id, candidate_kind, candidate_key, candidate_hash):
+        if candidate_kind not in ("schema", "condition"):
+            raise ValueError("candidate_kind must be schema or condition.")
+        return {"reviews": [], "candidate_hash": candidate_hash}
 
 
 class FakeReasoningRepository:
@@ -354,6 +374,32 @@ class ServerApiContractTest(unittest.TestCase):
         _, _, changed = self._request_json(f"{base}/{action}/condition-impact?tenant={tenant_id}&{condition}")
         self.assertEqual(changed["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
 
+    def test_replay_case_reviews_are_server_persisted_and_tenant_scoped(self):
+        tenant_id = "fraud-ecommerce-v1"
+        self.review_repository.tenant_registry.tenant = FakeTenant(
+            tenant_id=tenant_id, namespace="fraud_ecommerce_v1",
+            display_name="Ecommerce Payment Fraud", graph_database="fraud_ecommerce_kg",
+        )
+        path = "/api/domain-packs/fraud-ecommerce/replay-reviews"
+        query = urlencode({
+            "candidate_kind": "condition", "candidate_key": "FlagTransactionWithoutSourceIp",
+            "candidate_hash": "a" * 64,
+        })
+        _, _, initial = self._request_json(f"{path}?tenant={tenant_id}&{query}")
+        self.assertEqual(initial["reviews"], [])
+        body = {
+            "candidate_kind": "condition", "candidate_key": "FlagTransactionWithoutSourceIp",
+            "candidate_hash": "a" * 64, "case_id": "transaction-has-source-ip",
+            "case_revision": "revision-1", "candidate_verdict": "unmet", "reviewer": "Reviewer A",
+            "review": {"decision": "confirm", "reviewed_verdict": "unmet", "reason": "Evidence matches.",
+                       "follow_up": "none"},
+        }
+        _, _, saved = self._request_json(f"{path}?tenant={tenant_id}", method="POST", body=body)
+        self.assertEqual(saved["review"]["decision"], "confirm")
+        self.assertEqual(self.review_repository.last_replay_review["tenant_id"], tenant_id)
+        other_tenant = self._request_error(f"{path}?tenant=tenant-a&{query}")
+        self.assertEqual(other_tenant[0], HTTPStatus.BAD_REQUEST)
+
     def test_ontology_catalog_maps_ui_query_aliases_to_repository_filters(self):
         query = urlencode({"tenant": "tenant-a", "kind": "object", "q": "Customer"})
 
@@ -433,3 +479,37 @@ class ServerApiContractTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplayCaseReviewRepositoryTest(unittest.TestCase):
+    def test_save_and_list_latest_review_per_reviewer(self):
+        class Registry:
+            def __init__(self, tenant):
+                self.tenant = tenant
+
+            def tenant(self, tenant_id=None):
+                return self.tenant
+
+        with tempfile.TemporaryDirectory() as directory:
+            tenant = FakeTenant(metadata_db_url="sqlite:///" + str(Path(directory) / "metadata.db"))
+            repository = ReviewRepository(Registry(tenant), ensure_schema=True)
+            repository._register_tenant_on_engine_create = False
+            payload = {
+                "pack_id": "fraud-ecommerce",
+                "candidate_kind": "schema", "candidate_key": "FROM_IP_RANGE",
+                "candidate_hash": "b" * 64, "case_id": "case-1", "case_revision": "revision-1",
+                "candidate_verdict": "unmet", "reviewer": "A",
+                "review": {"decision": "confirm", "reviewed_verdict": "unmet", "reason": "Matches.", "follow_up": "none"},
+            }
+            saved = repository.save_replay_case_review(tenant, payload)
+            self.assertEqual(saved["review"]["decision"], "confirm")
+            updated = repository.save_replay_case_review(tenant, {**payload, "review": {
+                "decision": "overturn", "reviewed_verdict": "met", "reason": "Wrong mapping.",
+                "follow_up": "revise_rule",
+            }})
+            self.assertEqual(updated["review"]["decision"], "overturn")
+            listed = repository.list_replay_case_reviews(
+                tenant, "fraud-ecommerce", "schema", "FROM_IP_RANGE", "b" * 64
+            )
+            self.assertEqual(len(listed["reviews"]), 1)
+            self.assertEqual(listed["reviews"][0]["decision"], "overturn")
