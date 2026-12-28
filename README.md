@@ -185,7 +185,7 @@ python -m unittest \
 
 ### Domain packs and GitHub action competency questions
 
-Domain-specific sources, schemas, actions, business questions, and pinned snapshots are declared in `domain_packs/`. Each pack has a `pack.json` manifest and is validated as one unit. KubeBlocks GitHub is the first migrated pack.
+Domain-specific sources, schemas, actions, business questions, and pinned snapshots are declared in `domain_packs/`. Each pack has a `pack.json` manifest and is validated as one unit. KubeBlocks GitHub is the first migrated pack; fraud-ecommerce is the first generic table-snapshot pack.
 
 ```bash
 python -m aletheia.domain_pack list
@@ -202,9 +202,12 @@ python -m evals.github_action_replay --json
 python -m evals.github_action_replay --candidate domain_packs/kubeblocks-github/proposals/require_closing_issue.json --json
 python -m evals.github_action_replay --schema-candidate domain_packs/kubeblocks-github/proposals/rename_closes_to_resolves.json --json
 python -m evals.github_action_replay --schema-candidate domain_packs/kubeblocks-github/proposals/change_closes_signature.json --json
+python -m evals.fraud_action_replay
 ```
 
-Each case compares the action declared by the pack, the neighbors produced by the GitHub importer in memory, and the snapshot verdict and evidence used by the review API. A mismatch prints the expected and observed values and returns a nonzero exit code. `--candidate` previews an action condition change; `--schema-candidate` previews a relation rename or endpoint change, reports affected actions and cases, and blocks when no evaluator validates the new edge signature. The API exposes condition replay at `/api/ontology/github-action-replay` and schema impact at `/api/ontology/github-schema-impact`. The ontology review page can run, review, export, and share both comparisons without the CLI. The [pack notes](domain_packs/kubeblocks-github/README.md) describe the query scope and fault-injection cases.
+The GitHub cases compare the action declared by the pack, the neighbors produced by the importer in memory, and the snapshot verdict and evidence used by the review API. A mismatch prints the expected and observed values and returns a nonzero exit code. `--candidate` previews an action condition change; `--schema-candidate` previews a relation rename or endpoint change, reports affected actions and cases, and blocks when no evaluator validates the new edge signature. The API exposes condition replay at `/api/ontology/github-action-replay` and schema impact at `/api/ontology/github-schema-impact`. The ontology review page can run, review, export, and share both comparisons without the CLI. The [GitHub pack notes](domain_packs/kubeblocks-github/README.md) describe the query scope and fault-injection cases.
+
+The fraud replay validates the shared three-state action model against a table snapshot: outgoing evidence, incoming reverse lookup, confirmed absence, and an omitted source field that must remain `unknown`.
 
 ### 8. Check frontend bundles
 

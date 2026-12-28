@@ -1,0 +1,57 @@
+{
+  "manifest_version": 1,
+  "id": "fraud-ecommerce",
+  "display_name": "Ecommerce Payment Fraud",
+  "tenant_id": "fraud-ecommerce-v1",
+  "graph_space": "fraud_ecommerce_kg",
+  "source": {
+    "kind": "table_snapshot",
+    "dataset": "Kaggle eCommerce fraud events",
+    "snapshot_sets": {
+      "captured": {
+        "path": "snapshots/captured",
+        "files": ["records.json", "ip_ranges.json"],
+        "scope": "seven real transactions; six resolve to a real IP country range and one has no range"
+      },
+      "field_omitted": {
+        "path": "snapshots/field_omitted",
+        "files": ["records.json", "ip_ranges.json"],
+        "scope": "same transactions with transaction 1's IP and range fields omitted"
+      }
+    }
+  },
+  "schema": {
+    "node_types": {
+      "Transaction": ["transaction_id", "user_id", "signup_time", "purchase_time", "purchase_value", "device_id", "source", "browser", "age", "ip_address", "class", "ip_range_id"],
+      "IpRange": ["range_id", "lower_bound_ip_address", "upper_bound_ip_address", "country"],
+      "User": ["user_id"],
+      "Device": ["device_id"],
+      "Country": ["name"]
+    },
+    "edge_types": {
+      "FROM_IP_RANGE": {"domain": ["Transaction"], "range": ["IpRange"]},
+      "MADE_BY": {"domain": ["Transaction"], "range": ["User"]},
+      "USED_DEVICE": {"domain": ["Transaction"], "range": ["Device"]},
+      "LOCATED_IN": {"domain": ["IpRange"], "range": ["Country"]}
+    }
+  },
+  "runtime": {
+    "table_snapshot_evaluator": "aletheia.ontology.table_snapshot:action_trial",
+    "id_fields": {
+      "Transaction": "transaction_id",
+      "IpRange": "range_id",
+      "User": "user_id",
+      "Device": "device_id",
+      "Country": "name"
+    },
+    "edge_fields": {
+      "FROM_IP_RANGE": {
+        "source_type": "Transaction", "target_type": "IpRange",
+        "source_file": "records.json", "target_file": "ip_ranges.json",
+        "source_field": "ip_range_id", "target_field": "range_id"
+      }
+    }
+  },
+  "actions": "actions.json",
+  "competency_questions": "competency_questions.json"
+}
