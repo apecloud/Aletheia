@@ -345,6 +345,15 @@
       return fetchJson(withTenantQs("/api/ontology/github-action-replay", tenant, { action, ...condition }));
     },
 
+    async githubSchemaImpact(tenant, change) {
+      return fetchJson(withTenantQs("/api/ontology/github-schema-impact", tenant, {
+        relation: change.relation,
+        candidate_name: change.candidate.name,
+        domain: change.candidate.domain.join(","),
+        range: change.candidate.range.join(","),
+      }));
+    },
+
     async domainPackActionTrial(tenant, action, type, relation, number) {
       const params = { action, type };
       if (relation) params.relation = relation;

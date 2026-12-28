@@ -36,8 +36,13 @@ function snapshotHref(tenant, artifact, number, language, impact, filters = {}) 
   return "/?" + params.toString();
 }
 
-function candidateReplayHref(condition) {
-  try { return "/?" + writeReplayCondition(new URLSearchParams(location.search), condition).toString(); }
+function candidateReplayHref(condition, spec) {
+  try { return "/?" + writeReplayCondition(new URLSearchParams(location.search), condition, spec).toString(); }
+  catch { return "#"; }
+}
+
+function schemaChangeHref(change) {
+  try { return "/?" + writeSchemaChange(new URLSearchParams(location.search), change).toString(); }
   catch { return "#"; }
 }
 
@@ -248,7 +253,7 @@ function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language
     <form className="row-flex" style={{ flexWrap: "wrap" }} onSubmit={event => {
       event.preventDefault();
       setSubmitted(condition);
-      try { history.replaceState(null, "", candidateReplayHref(condition)); } catch {}
+      try { history.replaceState(null, "", candidateReplayHref(condition, spec)); } catch {}
     }}>
       <label>{t("Candidate predicate", "候选条件")}
         <select className="input" aria-label={t("Candidate predicate", "候选条件")} value={condition.direction} onChange={e => change("direction", e.target.value)}>
@@ -259,16 +264,93 @@ function GitHubCandidateReplay({ tenant, action, storedCondition, spec, language
       <label>{t("Relation", "关系类型")}<input className="input" required value={condition.edge_type || ""} onChange={e => change("edge_type", e.target.value)} /></label>
       <label>{t("Target type", "关联对象类型")}<input className="input" required value={condition.target_type || ""} onChange={e => change("target_type", e.target.value)} /></label>
       <button className="btn sm" type="submit">{t("Run replay", "运行回放")}</button>
-      <a className="btn sm" href={candidateReplayHref(condition)}>{t("Permalink", "固定链接")}</a>
+      <a className="btn sm" href={candidateReplayHref(condition, spec)}>{t("Permalink", "固定链接")}</a>
     </form>
     {submitted && <CandidateReplayReport key={JSON.stringify(submitted)} tenant={tenant} action={action} condition={submitted} t={t} />}
   </details>;
+}
+
+function SchemaImpactReport({ report, language }) {
+  const t = (en, zh) => tXS(language, en, zh);
+  const labels = { met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足") };
+  const statuses = { changed: t("Verdict changed", "判定变化"), unchanged: t("Unchanged", "判定不变"),
+    blocked: t("Cannot evaluate", "无法评估") };
+  function evidence(answer) {
+    if (!answer?.evidence?.length) return t("No matching relation recorded", "未记录命中关系");
+    return answer.evidence.map(edge => edge.user ? "@" + edge.user :
+      "PR #" + edge.pull_request + " → Issue #" + edge.issue + (edge.source ? " · " + edge.source.text : "")).join(" / ");
+  }
+  return <>
+    <p role="status">
+      {t("Affected cases", "受影响案例")} {report.cases.length} · {statuses.changed} {report.counts.changed}
+      {" · "}{statuses.unchanged} {report.counts.unchanged} · {statuses.blocked} {report.counts.blocked}
+      {" · "}{t("Other cases", "其他案例")} {report.unaffected}
+    </p>
+    <p>{t("Affected actions", "受影响动作")} · {report.affected_actions.join(t(", ", "、"))}</p>
+    <p>{report.baseline_schema.name} · {report.baseline_schema.domain.join("|")} → {report.baseline_schema.range.join("|")}
+      {" → "}{report.candidate_schema.name} · {report.candidate_schema.domain.join("|")} → {report.candidate_schema.range.join("|")}
+      {report.signature_changed ? " · " + t("Signature changed", "签名变化") : " · " + t("Signature unchanged", "签名不变")}</p>
+    {report.cases.map(row => <details key={row.id}>
+      <summary>{row.subject_type} #{row.number} · {row.snapshot === "captured" ? t("Captured sample", "采集样本") : t("Field omitted", "字段缺失样本")}
+        {" · "}{statuses[row.status]}</summary>
+      <p>{row.question}</p>
+      <p>{t("Baseline verdict", "基线判定")} · {labels[row.before.trigger_status]}</p>
+      {row.after && <p>{t("Candidate verdict", "候选判定")} · {labels[row.after.trigger_status]}</p>}
+      {row.error && <p role="alert">{row.error}</p>}
+      <p>{t("Baseline evidence", "基线证据")} · {evidence(row.before)}</p>
+      {row.after && <p>{t("Candidate evidence", "候选证据")} · {evidence(row.after)}</p>}
+    </details>)}
+    <button type="button" className="btn sm" onClick={() => downloadReplayJson(report, report.relation + "-schema-impact.json")}>
+      {t("Export impact report (JSON)", "导出影响报告（JSON）")}
+    </button>
+  </>;
+}
+
+function GitHubSchemaReplay({ tenant, relation, language }) {
+  const t = (en, zh) => tXS(language, en, zh);
+  const initial = readSchemaChange(new URLSearchParams(location.search), relation);
+  const [change, setChange] = useStateXS(initial.change);
+  const [submitted, setSubmitted] = useStateXS(initial.submitted ? initial.change : null);
+  function setCandidate(field, value) {
+    const values = value.split(",").map(item => item.trim()).filter(Boolean);
+    setChange({ ...change, candidate: { ...change.candidate, [field]: values } });
+    setSubmitted(null);
+  }
+  return <details style={{ marginBlock: 12 }}>
+    <summary>{t("Replay a candidate relation schema change", "回放候选关系 Schema 变更")}</summary>
+    <p>{t("Template relation", "模板关系")} · {change.relation}</p>
+    <form className="row-flex" style={{ flexWrap: "wrap" }} onSubmit={event => {
+      event.preventDefault();
+      setSubmitted(change);
+      try { history.replaceState(null, "", schemaChangeHref(change)); } catch {}
+    }}>
+      <label>{t("Candidate relation", "候选关系")}<input className="input" required value={change.candidate.name}
+        onChange={event => setChange({ ...change, candidate: { ...change.candidate, name: event.target.value } })} /></label>
+      <label>{t("Domain types", "起点类型")}<input className="input" required value={change.candidate.domain.join(",")}
+        onChange={event => setCandidate("domain", event.target.value)} /></label>
+      <label>{t("Range types", "终点类型")}<input className="input" required value={change.candidate.range.join(",")}
+        onChange={event => setCandidate("range", event.target.value)} /></label>
+      <button className="btn sm" type="submit">{t("Replay impact", "回放影响")}</button>
+      <a className="btn sm" href={schemaChangeHref(change)}>{t("Permalink", "固定链接")}</a>
+    </form>
+    {submitted && <SchemaImpactUsingApi tenant={tenant} change={submitted} language={language} />}
+  </details>;
+}
+
+function SchemaImpactUsingApi({ tenant, change, language }) {
+  const t = (en, zh) => tXS(language, en, zh);
+  const impact = useApiData("githubSchemaImpact", [tenant, change]);
+  if (impact.error) return <p role="alert">{impact.error.message}
+    <button type="button" className="btn sm" onClick={impact.refetch}>{t("Retry", "重试")}</button></p>;
+  if (!impact.data || impact.loading) return <p role="status">{t("Replaying schema impact…", "正在回放 Schema 影响…")}</p>;
+  return <SchemaImpactReport report={impact.data} language={language} />;
 }
 
 function GitHubActionPreview({ action, condition, spec, ...props }) {
   const [subjectType, relation, targetType] = spec;
   const t = (en, zh) => tXS(props.language, en, zh);
   const replay = <GitHubCandidateReplay tenant={props.tenantId} action={action} storedCondition={condition} spec={spec} language={props.language} />;
+  const schemaReplay = <GitHubSchemaReplay tenant={props.tenantId} relation={relation} language={props.language} />;
   const expectedTarget = subjectType === "Issue" && relation === "CLOSES" ? "Issue" : targetType;
   if (condition != null && (condition.subject_type !== subjectType || condition.edge_type !== relation ||
       condition.edge_orientation !== (subjectType === "Issue" && relation === "CLOSES" ? "incoming" : "outgoing") ||
@@ -278,12 +360,13 @@ function GitHubActionPreview({ action, condition, spec, ...props }) {
         "当前动作记录的触发条件与此快照场景不同，无法用该场景判定。")}</p>
       <code>{JSON.stringify(condition)}</code>
       {replay}
+      {schemaReplay}
     </Panel>;
   }
   const basis = condition == null
     ? t("Built-in scenario · this action version has no stored trigger_condition", "内置场景 · 此动作版本未记录 trigger_condition")
     : t("Stored trigger_condition", "动作版本已记录的 trigger_condition");
-  return <>{replay}<GitHubConditionPreview {...props} action={action} subjectType={subjectType} relation={relation} basis={basis} /></>;
+  return <>{replay}{schemaReplay}<GitHubConditionPreview {...props} action={action} subjectType={subjectType} relation={relation} basis={basis} /></>;
 }
 
 function GitHubConditionPreview({ tenantId, action, subjectType, relation, language, number, impact, filters, onSelect, basis }) {
