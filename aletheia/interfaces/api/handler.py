@@ -17,6 +17,8 @@ from aletheia.core.tenant_registry import TenantRegistry
 from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
 from aletheia.ontology.github_snapshot import RELATIONS, SNAPSHOT_DIR, action_trial, snapshot_preview
 from aletheia.ontology.table_snapshot import action_trial as table_action_trial
+from aletheia.ontology.table_snapshot import compare_condition_change as compare_table_condition_change
+from aletheia.ontology.table_snapshot import compare_schema_change as compare_table_schema_change
 from aletheia.interfaces.api.helpers import DB_URL, SOURCE_DB_URL, STATIC_ROOT
 from aletheia.interfaces.api.http_server import LocalThreadingHTTPServer
 from aletheia.interfaces.api.repositories.review import ReviewRepository
@@ -114,6 +116,43 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
                     return
                 self._send_json({"tenant": tenant.public_dict(), **trial})
                 return
+            if len(parts) == 4 and parts[1] == "actions" and parts[3] in ("schema-impact", "condition-impact"):
+                pack_id, action_name, replay_kind = parts[0], parts[2], parts[3]
+                try:
+                    pack = load_domain_pack(pack_id)
+                except (DomainPackError, OSError) as exc:
+                    self._send_error(HTTPStatus.NOT_FOUND, str(exc))
+                    return
+                if pack.tenant_id != tenant.tenant_id:
+                    self._send_error(HTTPStatus.NOT_FOUND, "Domain pack is not available for this tenant.")
+                    return
+                if pack.manifest["source"]["kind"] != "table_snapshot":
+                    self._send_error(HTTPStatus.CONFLICT, "Generic ontology impact replay currently supports table snapshots.")
+                    return
+                query = parse_qs(parsed.query)
+                try:
+                    if replay_kind == "schema-impact":
+                        relation = query.get("relation", [""])[0]
+                        candidate = {
+                            "name": query.get("candidate_name", [""])[0],
+                            "domain": [value for value in query.get("domain", [""])[0].split(",") if value],
+                            "range": [value for value in query.get("range", [""])[0].split(",") if value],
+                        }
+                        report = compare_table_schema_change(pack, {"relation": relation, "candidate": candidate})
+                    else:
+                        condition = {
+                            key: query.get(key, [""])[0] for key in (
+                                "subject_type", "edge_orientation", "edge_type", "direction", "target_type"
+                            )
+                        }
+                        report = compare_table_condition_change(
+                            pack, {"action": action_name, "trigger_condition": condition}
+                        )
+                except (ValueError, OSError) as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                self._send_json({"tenant": tenant.public_dict(), **report})
+                return
             pack_id = unquote(parsed.path.removeprefix("/api/domain-packs/").strip("/"))
             try:
                 pack = load_domain_pack(pack_id)
@@ -127,6 +166,7 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
                 **pack.summary(),
                 "actions": pack.actions,
                 "competency_questions": pack.competency_questions,
+                "edge_types": pack.edge_types,
             }})
             return
         if parsed.path == "/api/artifacts":

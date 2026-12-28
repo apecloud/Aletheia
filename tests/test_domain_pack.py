@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
-from aletheia.ontology.table_snapshot import action_trial, table_snapshot_preview
+from aletheia.ontology.table_snapshot import action_trial, compare_condition_change, compare_schema_change, table_snapshot_preview
 from scripts.import_kubeblocks_github_dataset import DEFAULT_REPO_SLUG, DEFAULT_TENANT_ID, EDGE_TYPES, NODE_TYPES
 
 
@@ -53,7 +53,7 @@ class DomainPackContractTest(unittest.TestCase):
         summaries = {pack.id: pack.summary() for pack in packs}
         self.assertEqual(summaries["kubeblocks-github"]["competency_question_count"], 12)
         self.assertEqual(summaries["fraud-ecommerce"]["source_kind"], "table_snapshot")
-        self.assertEqual(summaries["fraud-ecommerce"]["competency_question_count"], 5)
+        self.assertEqual(summaries["fraud-ecommerce"]["competency_question_count"], 6)
 
     def test_unknown_pack_is_rejected(self):
         with self.assertRaises(DomainPackError):
@@ -140,3 +140,42 @@ class FraudTableSnapshotTrialTest(unittest.TestCase):
         inverted = replace(pack, actions=actions)
         with self.assertRaises(ValueError):
             action_trial(inverted, "FlagTransactionWithoutSourceIp", "Transaction", 1, "captured")
+
+    def test_schema_rename_replays_all_pinned_cases_without_status_change(self):
+        pack = load_domain_pack("fraud-ecommerce")
+        report = compare_schema_change(pack, {
+            "relation": "FROM_IP_RANGE",
+            "candidate": {"name": "MAPS_TO_IP", "domain": ["Transaction"], "range": ["IpRange"]},
+        })
+        self.assertEqual(report["counts"], {"changed": 0, "unchanged": 6, "blocked": 0})
+        self.assertTrue(all(row["after"]["relation"] == "MAPS_TO_IP" for row in report["cases"]))
+        self.assertTrue(all(row["before"]["evidence"] == row["after"]["evidence"] for row in report["cases"]))
+
+    def test_changed_edge_signature_is_blocked_before_approval(self):
+        pack = load_domain_pack("fraud-ecommerce")
+        report = compare_schema_change(pack, {
+            "relation": "FROM_IP_RANGE",
+            "candidate": {"name": "SIGNATURE_ONLY", "domain": ["Transaction"], "range": ["Country"]},
+        })
+        self.assertEqual(report["counts"], {"changed": 0, "unchanged": 0, "blocked": 6})
+        self.assertTrue(all(row["after"] is None and row["error"] for row in report["cases"]))
+
+    def test_direction_change_is_replayed_separately(self):
+        pack = load_domain_pack("fraud-ecommerce")
+        report = compare_condition_change(pack, {
+            "action": "FlagTransactionWithoutSourceIp",
+            "trigger_condition": {
+                "subject_type": "Transaction", "edge_orientation": "outgoing",
+                "edge_type": "FROM_IP_RANGE", "direction": "has", "target_type": "IpRange",
+            },
+        })
+        self.assertEqual(report["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
+        self.assertEqual([row["status"] for row in report["cases"]], ["changed", "changed", "unchanged", "unchanged"])
+        with self.assertRaises(ValueError):
+            compare_condition_change(pack, {
+                "action": "FlagTransactionWithoutSourceIp",
+                "trigger_condition": {
+                    "subject_type": "Transaction", "edge_orientation": "incoming",
+                    "edge_type": "FROM_IP_RANGE", "direction": "lacks", "target_type": "IpRange",
+                },
+            })
