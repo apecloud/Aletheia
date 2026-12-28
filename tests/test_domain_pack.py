@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
-from aletheia.ontology.table_snapshot import action_trial, compare_condition_change, compare_schema_change, table_snapshot_preview
+from aletheia.ontology.table_snapshot import action_trial, aggregate_replay_reviews, compare_condition_change, compare_schema_change, table_snapshot_preview
 from scripts.import_kubeblocks_github_dataset import DEFAULT_REPO_SLUG, DEFAULT_TENANT_ID, EDGE_TYPES, NODE_TYPES
 
 
@@ -172,6 +172,22 @@ class FraudTableSnapshotTrialTest(unittest.TestCase):
         })
         self.assertEqual(report["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
         self.assertEqual([row["status"] for row in report["cases"]], ["changed", "changed", "unchanged", "unchanged"])
+        report["cases"][0]["review_revision"] = "r1"
+        report["cases"][1]["review_revision"] = "r2"
+        agreement = aggregate_replay_reviews(report, [
+            {"case_id": "transaction-has-source-ip", "case_revision": "r1", "reviewer": "A",
+             "reviewed_verdict": "met", "follow_up": "none", "saved_at": "2026-01-01T00:00:00Z"},
+            {"case_id": "transaction-has-source-ip", "case_revision": "r1", "reviewer": "B",
+             "reviewed_verdict": "unmet", "follow_up": "revise_rule", "saved_at": "2026-01-02T00:00:00Z"},
+            {"case_id": "transaction-has-no-covered-ip", "case_revision": "stale", "reviewer": "C",
+             "reviewed_verdict": "unknown", "follow_up": "none", "saved_at": "2026-01-03T00:00:00Z"},
+        ])
+        self.assertEqual(agreement["counts"], {
+            "reviewed_cases": 1, "reviewers": 2,
+            "verdict_disagreements": 1, "follow_up_disagreements": 1,
+        })
+        self.assertTrue(agreement["cases"][0]["verdict_disagreement"])
+        self.assertEqual(agreement["cases"][1]["reviews"], [])
         with self.assertRaises(ValueError):
             compare_condition_change(pack, {
                 "action": "FlagTransactionWithoutSourceIp",

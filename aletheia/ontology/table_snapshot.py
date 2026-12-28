@@ -91,6 +91,42 @@ def replay_cases(pack: DomainPack):
     return results
 
 
+def aggregate_replay_reviews(report, reviews):
+    cases = {row["id"]: row for row in report.get("cases", []) if row.get("review_revision")}
+    grouped = {}
+    reviewers = set()
+    for review in reviews:
+        row = cases.get(review.get("case_id"))
+        if not row or review.get("case_revision") != row.get("review_revision"):
+            continue
+        reviewer = review.get("reviewer")
+        if not isinstance(reviewer, str) or not reviewer.strip():
+            continue
+        grouped.setdefault(review["case_id"], []).append(review)
+        reviewers.add(reviewer.strip())
+    aggregated = []
+    for row in cases.values():
+        case_reviews = sorted(grouped.get(row["id"], []), key=lambda item: (item.get("reviewer", ""), item.get("saved_at", "")))
+        verdicts = [item.get("reviewed_verdict") for item in case_reviews]
+        follow_ups = [item.get("follow_up") for item in case_reviews if item.get("follow_up") != "unassigned"]
+        aggregated.append({
+            "case_id": row["id"], "case_revision": row["review_revision"],
+            "reviews": case_reviews,
+            "verdict_disagreement": len(set(verdicts)) > 1,
+            "follow_up_disagreement": len(set(follow_ups)) > 1,
+        })
+    return {
+        "schema_version": 1,
+        "counts": {
+            "reviewed_cases": len(grouped),
+            "reviewers": len(reviewers),
+            "verdict_disagreements": sum(item["verdict_disagreement"] for item in aggregated),
+            "follow_up_disagreements": sum(item["follow_up_disagreement"] for item in aggregated),
+        },
+        "cases": aggregated,
+    }
+
+
 def _pack_with_manifest(pack: DomainPack, manifest):
     return replace(pack, manifest=manifest)
 

@@ -17,6 +17,7 @@ from aletheia.core.tenant_registry import TenantRegistry
 from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
 from aletheia.ontology.github_snapshot import RELATIONS, SNAPSHOT_DIR, action_trial, snapshot_preview
 from aletheia.ontology.table_snapshot import action_trial as table_action_trial
+from aletheia.ontology.table_snapshot import aggregate_replay_reviews as aggregate_table_replay_reviews
 from aletheia.ontology.table_snapshot import compare_condition_change as compare_table_condition_change
 from aletheia.ontology.table_snapshot import compare_schema_change as compare_table_schema_change
 from aletheia.interfaces.api.helpers import DB_URL, SOURCE_DB_URL, STATIC_ROOT
@@ -172,6 +173,12 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
                 except (ValueError, OSError) as exc:
                     self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
                     return
+                candidate_kind = "condition" if replay_kind == "condition-impact" else "schema"
+                candidate_key = report.get("action") or report.get("relation") or action_name
+                reviews = self.repository.list_replay_case_reviews(
+                    tenant, pack_id, candidate_kind, candidate_key, report["candidate_hash"]
+                )
+                report["review_agreement"] = aggregate_table_replay_reviews(report, reviews["reviews"])
                 self._send_json({"tenant": tenant.public_dict(), **report})
                 return
             pack_id = unquote(parsed.path.removeprefix("/api/domain-packs/").strip("/"))
