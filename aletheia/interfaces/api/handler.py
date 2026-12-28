@@ -58,6 +58,27 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
             self._send_json({"tenant": tenant.public_dict(), "packs": packs})
             return
         if parsed.path.startswith("/api/domain-packs/"):
+            if parsed.path.endswith("/replay-reviews"):
+                pack_id = unquote(parsed.path.removeprefix("/api/domain-packs/").removesuffix("/replay-reviews").strip("/"))
+                try:
+                    pack = load_domain_pack(pack_id)
+                except (DomainPackError, OSError) as exc:
+                    self._send_error(HTTPStatus.NOT_FOUND, str(exc))
+                    return
+                if pack.tenant_id != tenant.tenant_id:
+                    self._send_error(HTTPStatus.NOT_FOUND, "Domain pack is not available for this tenant.")
+                    return
+                query = parse_qs(parsed.query)
+                try:
+                    result = self.repository.list_replay_case_reviews(
+                        tenant, pack_id, query.get("candidate_kind", [""])[0],
+                        query.get("candidate_key", [""])[0], query.get("candidate_hash", [""])[0],
+                    )
+                except ValueError as exc:
+                    self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                    return
+                self._send_json({"tenant": tenant.public_dict(), **result})
+                return
             remainder = unquote(parsed.path.removeprefix("/api/domain-packs/").strip("/"))
             parts = remainder.split("/")
             if len(parts) == 4 and parts[1] == "actions" and parts[3] == "trial":
@@ -658,6 +679,25 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
             tenant = self._tenant(parsed)
         except (KeyError, ValueError) as exc:
             self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        if parsed.path.startswith("/api/domain-packs/") and parsed.path.endswith("/replay-reviews"):
+            pack_id = unquote(parsed.path.removeprefix("/api/domain-packs/").removesuffix("/replay-reviews").strip("/"))
+            try:
+                pack = load_domain_pack(pack_id)
+            except (DomainPackError, OSError) as exc:
+                self._send_error(HTTPStatus.NOT_FOUND, str(exc))
+                return
+            if pack.tenant_id != tenant.tenant_id:
+                self._send_error(HTTPStatus.NOT_FOUND, "Domain pack is not available for this tenant.")
+                return
+            try:
+                body = self._read_json()
+                body["pack_id"] = pack_id
+                result = self.repository.save_replay_case_review(tenant, body)
+            except ValueError as exc:
+                self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
+                return
+            self._send_json({"tenant": tenant.public_dict(), **result})
             return
         if parsed.path in {"/api/graph/proposed-elements/batch-review", "/api/knowledge/candidates/batch-review"}:
             try:

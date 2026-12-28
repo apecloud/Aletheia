@@ -386,6 +386,21 @@
       return fetchJson(withTenantQs(`/api/domain-packs/${encodeURIComponent(packId)}/actions/${encodeURIComponent(action)}/condition-impact`, tenant, condition));
     },
 
+    async domainPackImpactReviews(tenant, packId, candidateKind, candidateKey, candidateHash) {
+      return fetchJson(withTenantQs(`/api/domain-packs/${encodeURIComponent(packId)}/replay-reviews`, tenant, {
+        candidate_kind: candidateKind,
+        candidate_key: candidateKey,
+        candidate_hash: candidateHash,
+      }));
+    },
+
+    async saveDomainPackImpactReview(tenant, packId, payload) {
+      return fetchJson(`/api/domain-packs/${encodeURIComponent(packId)}/replay-reviews?tenant=${encodeURIComponent(tenant || "default")}`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
+
     async githubConditionPreview(tenant, type, relation, number) {
       const params = { type, relation };
       if (number) params.number = number;

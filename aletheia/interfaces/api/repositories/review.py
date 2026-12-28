@@ -241,6 +241,127 @@ class ReviewRepository(_TenantScopedEngineCache):
             )
         return used_by
 
+    @staticmethod
+    def _validate_replay_review(payload):
+        if not isinstance(payload, dict):
+            raise ValueError("Replay review payload must be an object.")
+        if payload.get("candidate_kind") not in ("schema", "condition"):
+            raise ValueError("candidate_kind must be schema or condition.")
+        for field in ("pack_id", "candidate_key", "case_id", "case_revision", "reviewer"):
+            value = payload.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{field} is required.")
+        candidate_hash = payload.get("candidate_hash")
+        if not isinstance(candidate_hash, str) or len(candidate_hash) != 64:
+            raise ValueError("candidate_hash must be a SHA-256 digest.")
+        review = payload.get("review")
+        if not isinstance(review, dict):
+            raise ValueError("review is required.")
+        if review.get("decision") not in ("confirm", "overturn"):
+            raise ValueError("review.decision must be confirm or overturn.")
+        if review.get("reviewed_verdict") not in ("met", "unmet", "unknown"):
+            raise ValueError("review.reviewed_verdict must be met, unmet or unknown.")
+        if review.get("decision") == "overturn" and review.get("reviewed_verdict") == "unknown" and payload.get("candidate_verdict") != "unknown":
+            raise ValueError("Overturning requires a concrete corrected verdict unless the candidate is unknown.")
+        if not isinstance(review.get("reason"), str) or not review["reason"].strip():
+            raise ValueError("review.reason is required.")
+        if review.get("follow_up", "unassigned") not in ("unassigned", "collect_evidence", "revise_rule", "none"):
+            raise ValueError("review.follow_up is invalid.")
+        return {
+            "pack_id": payload["pack_id"].strip(),
+            "candidate_kind": payload["candidate_kind"],
+            "candidate_key": payload["candidate_key"].strip(),
+            "candidate_hash": candidate_hash,
+            "case_id": payload["case_id"].strip(),
+            "case_revision": payload["case_revision"].strip(),
+            "reviewer": payload["reviewer"].strip(),
+            "decision": review["decision"],
+            "reviewed_verdict": review["reviewed_verdict"],
+            "reason": review["reason"].strip(),
+            "follow_up": review.get("follow_up", "unassigned"),
+        }
+
+    def save_replay_case_review(self, tenant, payload):
+        values = self._validate_replay_review(payload)
+        values["project_id"] = tenant.tenant_id
+        with self.metadata_engine_for(tenant).begin() as conn:
+            existing = conn.execute(
+                text(
+                    """
+                    SELECT id
+                    FROM aletheia_replay_case_reviews
+                    WHERE project_id = :project_id AND pack_id = :pack_id
+                      AND candidate_kind = :candidate_kind AND candidate_key = :candidate_key
+                      AND candidate_hash = :candidate_hash AND case_id = :case_id
+                      AND case_revision = :case_revision AND reviewer = :reviewer
+                    """
+                ),
+                values,
+            ).scalar()
+            if existing:
+                conn.execute(
+                    text(
+                        """
+                        UPDATE aletheia_replay_case_reviews
+                        SET decision = :decision, reviewed_verdict = :reviewed_verdict,
+                            reason = :reason, follow_up = :follow_up, created_at = CURRENT_TIMESTAMP
+                        WHERE id = :id
+                        """
+                    ),
+                    {**values, "id": existing},
+                )
+            else:
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO aletheia_replay_case_reviews
+                        (project_id, pack_id, candidate_kind, candidate_key, candidate_hash,
+                         case_id, case_revision, decision, reviewed_verdict, reason,
+                         follow_up, reviewer, created_at)
+                        VALUES
+                        (:project_id, :pack_id, :candidate_kind, :candidate_key, :candidate_hash,
+                         :case_id, :case_revision, :decision, :reviewed_verdict, :reason,
+                         :follow_up, :reviewer, CURRENT_TIMESTAMP)
+                        """
+                    ),
+                    values,
+                )
+        rows = self.list_replay_case_reviews(
+            tenant, values["pack_id"], values["candidate_kind"], values["candidate_key"], values["candidate_hash"]
+        )
+        return {"review": next(row for row in rows["reviews"] if row["case_id"] == values["case_id"] and row["reviewer"] == values["reviewer"]), **rows}
+
+    def list_replay_case_reviews(self, tenant, pack_id, candidate_kind, candidate_key, candidate_hash):
+        if candidate_kind not in ("schema", "condition"):
+            raise ValueError("candidate_kind must be schema or condition.")
+        with self.metadata_engine_for(tenant).connect() as conn:
+            rows = conn.execute(
+                text(
+                    """
+                    SELECT case_id, case_revision, decision, reviewed_verdict, reason,
+                           follow_up, reviewer, created_at
+                    FROM aletheia_replay_case_reviews
+                    WHERE project_id = :project_id AND pack_id = :pack_id
+                      AND candidate_kind = :candidate_kind AND candidate_key = :candidate_key
+                      AND candidate_hash = :candidate_hash
+                    ORDER BY created_at DESC, id DESC
+                    """
+                ),
+                {"project_id": tenant.tenant_id, "pack_id": pack_id, "candidate_kind": candidate_kind,
+                 "candidate_key": candidate_key, "candidate_hash": candidate_hash},
+            ).mappings().all()
+        latest = {}
+        for row in rows:
+            key = (row["case_id"], row["reviewer"])
+            if key not in latest:
+                latest[key] = {
+                    "case_id": row["case_id"], "case_revision": row["case_revision"],
+                    "decision": row["decision"], "reviewed_verdict": row["reviewed_verdict"],
+                    "reason": row["reason"], "follow_up": row["follow_up"],
+                    "reviewer": row["reviewer"], "saved_at": str(row["created_at"]) if row["created_at"] else None,
+                }
+        return {"reviews": list(latest.values()), "candidate_hash": candidate_hash}
+
     def review_status(self, tenant, canonical_key, status, reviewer, reason):
         if status != "approved":
             _require_reason(status, reason or "")

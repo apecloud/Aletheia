@@ -85,18 +85,26 @@ function CaseFeedbackForm({ saved, candidateVerdict, verdicts, followUps, onSave
   const [decision, setDecision] = useStateXS(saved?.decision || "");
   const [correction, setCorrection] = useStateXS(saved?.reviewed_verdict || "");
   const [reason, setReason] = useStateXS(saved?.reason || "");
+  const [reviewer, setReviewer] = useStateXS(saved?.reviewer || "");
   const [followUp, setFollowUp] = useStateXS(saved?.follow_up || "unassigned");
   const [failed, setFailed] = useStateXS(false);
   const reviewed = decision === "confirm" ? candidateVerdict : correction;
   const valid = decision && reason.trim() && (decision === "confirm" || (reviewed in verdicts && reviewed !== candidateVerdict));
   const modified = decision !== saved?.decision || reviewed !== saved?.reviewed_verdict
-    || reason.trim() !== saved?.reason || followUp !== saved?.follow_up;
+    || reason.trim() !== saved?.reason || reviewer.trim() !== saved?.reviewer || followUp !== saved?.follow_up;
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     if (!valid || !modified) return;
-    const written = onSave({ decision, reviewed_verdict: reviewed, reason: reason.trim(), follow_up: followUp, saved_at: new Date().toISOString() });
-    setFailed(!written);
+    try {
+      const written = await onSave({
+        decision, reviewed_verdict: reviewed, reviewer: reviewer.trim(), reason: reason.trim(),
+        follow_up: followUp, saved_at: new Date().toISOString(),
+      });
+      setFailed(!written);
+    } catch {
+      setFailed(true);
+    }
   }
   return <form onSubmit={submit}>
     <fieldset><legend>{t("Case review", "案例审核")}</legend>
@@ -115,6 +123,9 @@ function CaseFeedbackForm({ saved, candidateVerdict, verdicts, followUps, onSave
       </label>}
       <label>{t("Reason", "审核理由")}
         <textarea className="input" required value={reason} onChange={e => setReason(e.target.value)} rows={2} />
+      </label>
+      <label>{t("Reviewer", "审核人")}
+        <input className="input" required value={reviewer} onChange={e => setReviewer(e.target.value)} />
       </label>
       <label>{t("Next step", "下一步处理")}
         <select className="input" aria-label={t("Next step", "下一步处理")} value={followUp} onChange={e => setFollowUp(e.target.value)}>
@@ -706,43 +717,28 @@ function TableSnapshotTrial({ tenantId, language }) {
   };
   const impactReport = impactQuery.data;
   const reviewable = (impactReport?.cases || []).filter(row => row.review_revision);
-  const storageKey = row => "aletheia.table-impact-review.v1." + JSON.stringify([
-    tenantId, impactReport?.pack_id, impactReport?.action ? "condition" : "schema",
-    impactReport?.action || impactReport?.relation,
-    impactReport?.baseline_condition || impactReport?.baseline_schema,
-    impactReport?.candidate_condition || impactReport?.candidate_schema,
-    row.id, row.review_revision,
-  ]);
-  function readFeedback() {
-    const records = {};
-    for (const row of reviewable) {
-      try {
-        const item = JSON.parse(localStorage.getItem(storageKey(row)));
-        const candidateVerdict = row.after?.trigger_status || "unknown";
-        if (!item || typeof item.reason !== "string" || !item.reason.trim() ||
-            !["met", "unmet", "unknown"].includes(item.reviewed_verdict)) continue;
-        if (item.decision === (item.reviewed_verdict === candidateVerdict ? "confirm" : "overturn")) {
-          records[row.id] = { ...item, follow_up: Object.hasOwn(followUps, item.follow_up) ? item.follow_up : "unassigned" };
-        }
-      } catch { /* A missing or unreadable record can be reviewed again. */ }
-    }
-    return records;
-  }
-  const [feedback, setFeedback] = useStateXS(() => impactQuery.data ? readFeedback() : {});
-  useEffectXS(() => {
-    if (impactReport) setFeedback(readFeedback());
-  }, [tenantId, impactReport]);
-  useEffectXS(() => {
-    function sync(event) {
-      if (!event.key || reviewable.some(row => event.key === storageKey(row))) setFeedback(readFeedback());
-    }
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, [tenantId, impactReport]);
-  function saveImpactReview(row, item) {
-    try { localStorage.setItem(storageKey(row), JSON.stringify(item)); }
-    catch { return false; }
-    setFeedback(previous => ({ ...previous, [row.id]: item }));
+  const reviewsQuery = useApiData("domainPackImpactReviews", [
+    tenantId, packId, impactReport?.action ? "condition" : "schema",
+    impactReport?.action || impactReport?.relation || "", impactReport?.candidate_hash || "",
+  ], { enabled: !!impactReport });
+  const feedback = Object.fromEntries((reviewsQuery.data?.reviews || []).map(row => [row.case_id, row]));
+  async function saveImpactReview(row, item) {
+    await window.AL_API.saveDomainPackImpactReview(tenantId, packId, {
+      candidate_kind: impactReport.action ? "condition" : "schema",
+      candidate_key: impactReport.action || impactReport.relation,
+      candidate_hash: impactReport.candidate_hash,
+      case_id: row.id,
+      case_revision: row.review_revision,
+      candidate_verdict: row.after?.trigger_status || "unknown",
+      reviewer: item.reviewer,
+      review: {
+        decision: item.decision,
+        reviewed_verdict: item.reviewed_verdict,
+        reason: item.reason,
+        follow_up: item.follow_up,
+      },
+    });
+    await reviewsQuery.refetch();
     return true;
   }
   if (packsQuery.data && !tablePacks.length) return null;

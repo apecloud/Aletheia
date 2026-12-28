@@ -22,7 +22,8 @@ python -m evals.fraud_action_replay
 
 Impact replay is read-only. Rename `FROM_IP_RANGE` or change its action
 direction through the ontology page to see per-case verdict changes before
-approval. Reviewers can confirm or overturn each candidate with a reason,
-record the next step, export the review set, and compare multiple exports for
-verdict or follow-up disagreements. A candidate endpoint signature without a
-matching runtime field mapping is blocked case-by-case.
+approval. Reviewers can confirm or overturn each candidate with a reason and
+reviewer identity; decisions are persisted in tenant metadata storage, can be
+exported, and compared across reviewers for verdict or follow-up
+disagreements. A candidate endpoint signature without a matching runtime field
+mapping is blocked case-by-case.
