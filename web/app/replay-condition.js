@@ -30,8 +30,8 @@ function readReplayCondition(params, spec, storedCondition) {
   return shared ? { condition: shared, submitted: true } : { condition: fallback, submitted: false };
 }
 
-function writeReplayCondition(params, condition) {
-  const normalized = normalizedReplayCondition(condition);
+function writeReplayCondition(params, condition, spec) {
+  const normalized = normalizedReplayCondition(condition, spec);
   if (!normalized) throw new TypeError("A replay condition requires has/lacks, relation and target type.");
   params.set("replay_subject_type", normalized.subject_type);
   params.set("replay_edge_orientation", normalized.edge_orientation);
