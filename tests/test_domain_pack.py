@@ -1,9 +1,12 @@
 import json
 import tempfile
 import unittest
+from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
+from aletheia.ontology.table_snapshot import action_trial, table_snapshot_preview
 from scripts.import_kubeblocks_github_dataset import DEFAULT_REPO_SLUG, DEFAULT_TENANT_ID, EDGE_TYPES, NODE_TYPES
 
 
@@ -46,8 +49,11 @@ class DomainPackContractTest(unittest.TestCase):
 
     def test_listing_and_validation_entrypoints(self):
         packs = list_domain_packs()
-        self.assertEqual([pack.id for pack in packs], ["kubeblocks-github"])
-        self.assertEqual(packs[0].summary()["competency_question_count"], 12)
+        self.assertEqual([pack.id for pack in packs], ["fraud-ecommerce", "kubeblocks-github"])
+        summaries = {pack.id: pack.summary() for pack in packs}
+        self.assertEqual(summaries["kubeblocks-github"]["competency_question_count"], 12)
+        self.assertEqual(summaries["fraud-ecommerce"]["source_kind"], "table_snapshot")
+        self.assertEqual(summaries["fraud-ecommerce"]["competency_question_count"], 5)
 
     def test_unknown_pack_is_rejected(self):
         with self.assertRaises(DomainPackError):
@@ -79,3 +85,58 @@ class DomainPackContractTest(unittest.TestCase):
                     destination.joinpath(filename.name).write_bytes(filename.read_bytes())
             with self.assertRaises(DomainPackError):
                 load_domain_pack(pack.id, root)
+
+
+class FraudTableSnapshotTrialTest(unittest.TestCase):
+    def test_pinned_pack_loads_declared_table_files(self):
+        pack = load_domain_pack("fraud-ecommerce")
+        self.assertEqual(pack.manifest["source"]["kind"], "table_snapshot")
+        self.assertEqual(pack.edge_types["FROM_IP_RANGE"], {
+            "domain": ["Transaction"], "range": ["IpRange"],
+        })
+        self.assertEqual(pack.snapshot_file("captured", "records.json").name, "records.json")
+        with self.assertRaises(DomainPackError):
+            pack.snapshot_file("captured", "pull_requests.json")
+
+    def test_outgoing_trial_resolves_target_evidence(self):
+        pack = load_domain_pack("fraud-ecommerce")
+        result = table_snapshot_preview(pack, "FlagTransactionWithoutSourceIp", "Transaction", 1, "captured")
+        self.assertEqual(result["edge_direction"], "outgoing")
+        self.assertEqual(result["trigger_status"], "unmet")
+        self.assertEqual(result["evidence"], [{
+            "source_type": "Transaction", "target_type": "IpRange",
+            "source": 1, "target": 100001,
+            "properties": {
+                "range_id": 100001, "lower_bound_ip_address": 729808896,
+                "upper_bound_ip_address": 734003199, "country": "Japan",
+            },
+        }])
+
+    def test_incoming_reverse_lookup_preserves_edge_direction(self):
+        pack = load_domain_pack("fraud-ecommerce")
+        result = table_snapshot_preview(pack, "AuditSourceIpUsage", "IpRange", 100001, "captured")
+        evidence = result["evidence"]
+        self.assertEqual(result["edge_direction"], "incoming")
+        self.assertEqual(result["trigger_status"], "unmet")
+        self.assertEqual(evidence[0]["source"], 1)
+        self.assertEqual(evidence[0]["target"], 100001)
+        self.assertEqual(evidence[0]["properties"]["range_id"], 100001)
+
+    def test_confirmed_absence_is_separate_from_omitted_field(self):
+        pack = load_domain_pack("fraud-ecommerce")
+        absence = table_snapshot_preview(pack, "FlagTransactionWithoutSourceIp", "Transaction", 7, "captured")
+        omitted = table_snapshot_preview(pack, "FlagTransactionWithoutSourceIp", "Transaction", 1, "field_omitted")
+        self.assertEqual(absence["missing_in_snapshot"], "met")
+        self.assertEqual(absence["trigger_status"], "met")
+        self.assertEqual(absence["missing_in_history"], "unknown")
+        self.assertEqual(omitted["missing_in_snapshot"], "unknown")
+        self.assertEqual(omitted["trigger_status"], "unknown")
+        self.assertEqual(omitted["evidence"], [])
+
+    def test_inverted_edge_orientation_is_rejected(self):
+        pack = load_domain_pack("fraud-ecommerce")
+        actions = deepcopy(pack.actions)
+        actions[0]["trigger_condition"]["edge_orientation"] = "incoming"
+        inverted = replace(pack, actions=actions)
+        with self.assertRaises(ValueError):
+            action_trial(inverted, "FlagTransactionWithoutSourceIp", "Transaction", 1, "captured")

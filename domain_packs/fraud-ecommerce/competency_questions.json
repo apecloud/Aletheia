@@ -1,0 +1,83 @@
+[
+  {
+    "id": "transaction-has-source-ip",
+    "question": "真实交易 1 能映射到哪个 IP 国家区间？原文范围是什么？",
+    "snapshot": "captured",
+    "action": "FlagTransactionWithoutSourceIp",
+    "subject_type": "Transaction",
+    "number": 1,
+    "expected": {
+      "subject_type": "Transaction", "number": 1, "relation": "FROM_IP_RANGE", "edge_direction": "outgoing",
+      "state_check": "met", "missing_in_snapshot": "unmet", "missing_in_history": "unmet",
+      "checked_records": 7, "trigger_status": "unmet",
+      "deciding_checks": ["missing_in_snapshot"], "when_present_status": "met",
+      "when_present_deciding_checks": ["present_in_snapshot"],
+      "evidence": [{"source_type": "Transaction", "target_type": "IpRange", "source": 1, "target": 100001,
+        "properties": {"range_id": 100001, "lower_bound_ip_address": 729808896,
+          "upper_bound_ip_address": 734003199, "country": "Japan"}}]
+    }
+  },
+  {
+    "id": "transaction-has-no-covered-ip",
+    "question": "真实交易 7 的 IP 在当前区间表中没有覆盖时，能否确认缺少映射？",
+    "snapshot": "captured",
+    "action": "FlagTransactionWithoutSourceIp",
+    "subject_type": "Transaction",
+    "number": 7,
+    "expected": {
+      "subject_type": "Transaction", "number": 7, "relation": "FROM_IP_RANGE", "edge_direction": "outgoing",
+      "state_check": "met", "missing_in_snapshot": "met", "missing_in_history": "unknown",
+      "checked_records": 7, "trigger_status": "met",
+      "deciding_checks": ["missing_in_snapshot"], "when_present_status": "unmet",
+      "when_present_deciding_checks": ["present_in_snapshot"], "evidence": []
+    }
+  },
+  {
+    "id": "ip-range-reverse-lookup",
+    "question": "从 IP 区间 100001 反查，哪些交易使用这个日本区间？",
+    "snapshot": "captured",
+    "action": "AuditSourceIpUsage",
+    "subject_type": "IpRange",
+    "number": 100001,
+    "expected": {
+      "subject_type": "IpRange", "number": 100001, "relation": "FROM_IP_RANGE", "edge_direction": "incoming",
+      "state_check": "met", "missing_in_snapshot": "unmet", "missing_in_history": "unmet",
+      "checked_records": 7, "trigger_status": "unmet",
+      "deciding_checks": ["missing_in_snapshot"], "when_present_status": "met",
+      "when_present_deciding_checks": ["present_in_snapshot"],
+      "evidence": [{"source_type": "Transaction", "target_type": "IpRange", "source": 1, "target": 100001,
+        "properties": {"range_id": 100001, "lower_bound_ip_address": 729808896,
+          "upper_bound_ip_address": 734003199, "country": "Japan"}}]
+    }
+  },
+  {
+    "id": "transaction-source-field-omitted",
+    "question": "故障注入：交易 1 的 IP 和区间字段缺失时，能否断定没有来源区间？",
+    "snapshot": "field_omitted",
+    "action": "FlagTransactionWithoutSourceIp",
+    "subject_type": "Transaction",
+    "number": 1,
+    "expected": {
+      "subject_type": "Transaction", "number": 1, "relation": "FROM_IP_RANGE", "edge_direction": "outgoing",
+      "state_check": "met", "missing_in_snapshot": "unknown", "missing_in_history": "unknown",
+      "checked_records": 7, "trigger_status": "unknown",
+      "deciding_checks": ["missing_in_snapshot"], "when_present_status": "unknown",
+      "when_present_deciding_checks": ["present_in_snapshot"], "evidence": []
+    }
+  },
+  {
+    "id": "ip-range-reverse-scan-incomplete",
+    "question": "故障注入：反查区间 100001 时任一交易字段缺失，反向结论是否仍可确认？",
+    "snapshot": "field_omitted",
+    "action": "AuditSourceIpUsage",
+    "subject_type": "IpRange",
+    "number": 100001,
+    "expected": {
+      "subject_type": "IpRange", "number": 100001, "relation": "FROM_IP_RANGE", "edge_direction": "incoming",
+      "state_check": "met", "missing_in_snapshot": "unknown", "missing_in_history": "unknown",
+      "checked_records": 7, "trigger_status": "unknown",
+      "deciding_checks": ["missing_in_snapshot"], "when_present_status": "unknown",
+      "when_present_deciding_checks": ["present_in_snapshot"], "evidence": []
+    }
+  }
+]

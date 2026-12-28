@@ -54,6 +54,15 @@ class DomainPack:
     def snapshot_names(self) -> list[str]:
         return list(self.manifest["source"]["snapshot_sets"])
 
+    def snapshot_file(self, snapshot_name: str, filename: str) -> Path:
+        definition = self.manifest["source"]["snapshot_sets"][snapshot_name]
+        declared_files = definition.get("files")
+        if declared_files is None and self.manifest["source"]["kind"] == "github_snapshot":
+            declared_files = list(SNAPSHOT_FILES)
+        if filename not in (declared_files or []):
+            raise DomainPackError(f"Snapshot {snapshot_name!r} does not declare {filename}.")
+        return self.snapshot_path(snapshot_name) / filename
+
     def action(self, name: str) -> dict[str, Any] | None:
         return next((action for action in self.actions if action["name"] == name), None)
 
@@ -87,13 +96,18 @@ def _require(condition: bool, message: str) -> None:
         raise DomainPackError(message)
 
 
-def _validate_snapshot_set(pack: DomainPack, name: str, definition: Any) -> None:
+def _validate_snapshot_set(pack: DomainPack, name: str, definition: Any, source_kind: str) -> None:
     _require(isinstance(definition, dict), f"Snapshot set {name!r} must be an object.")
     relative_path = definition.get("path")
     _require(isinstance(relative_path, str) and bool(relative_path), f"Snapshot set {name!r} requires a path.")
     directory = pack.resolve(relative_path)
     _require(directory.is_dir(), f"Snapshot directory does not exist: {directory}")
-    for filename in SNAPSHOT_FILES:
+    files = definition.get("files")
+    if files is None and source_kind == "github_snapshot":
+        files = list(SNAPSHOT_FILES)
+    _require(isinstance(files, list) and bool(files), f"Snapshot {name!r} requires a files list.")
+    for filename in files:
+        _require(isinstance(filename, str) and bool(filename), f"Snapshot {name!r} has an invalid filename.")
         _require((directory / filename).is_file(), f"Snapshot {name!r} is missing {filename}.")
 
 
@@ -108,11 +122,15 @@ def _validate_manifest(pack: DomainPack) -> None:
         _require(isinstance(manifest[field], str) and bool(manifest[field].strip()), f"{field} must be a nonempty string.")
 
     source = manifest["source"]
-    _require(isinstance(source, dict) and source.get("kind") == "github_snapshot", "source.kind must be github_snapshot.")
+    source_kind = source.get("kind")
+    _require(
+        source_kind in ("github_snapshot", "table_snapshot"),
+        "source.kind must be github_snapshot or table_snapshot.",
+    )
     snapshot_sets = source.get("snapshot_sets")
     _require(isinstance(snapshot_sets, dict) and bool(snapshot_sets), "source.snapshot_sets must be a nonempty object.")
     for name, definition in snapshot_sets.items():
-        _validate_snapshot_set(pack, name, definition)
+        _validate_snapshot_set(pack, name, definition, source_kind)
 
     schema = manifest["schema"]
     node_types = schema.get("node_types")

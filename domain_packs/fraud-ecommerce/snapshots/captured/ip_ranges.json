@@ -1,0 +1,38 @@
+[
+  {
+    "range_id": 100001,
+    "lower_bound_ip_address": 729808896,
+    "upper_bound_ip_address": 734003199,
+    "country": "Japan"
+  },
+  {
+    "range_id": 100002,
+    "lower_bound_ip_address": 2809266176,
+    "upper_bound_ip_address": 2809331711,
+    "country": "Canada"
+  },
+  {
+    "range_id": 100003,
+    "lower_bound_ip_address": 2621440000,
+    "upper_bound_ip_address": 2621505535,
+    "country": "United States"
+  },
+  {
+    "range_id": 100004,
+    "lower_bound_ip_address": 1334099968,
+    "upper_bound_ip_address": 1334108159,
+    "country": "Iran (ISLAMIC Republic Of)"
+  },
+  {
+    "range_id": 100005,
+    "lower_bound_ip_address": 1367343104,
+    "upper_bound_ip_address": 1369440255,
+    "country": "United Kingdom"
+  },
+  {
+    "range_id": 100006,
+    "lower_bound_ip_address": 2011955200,
+    "upper_bound_ip_address": 2012086271,
+    "country": "Hong Kong"
+  }
+]

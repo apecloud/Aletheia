@@ -1,0 +1,44 @@
+[
+  {
+    "name": "FlagTransactionWithoutSourceIp",
+    "description": "Data completeness control: a purchase cannot be geo-risk scored because no IP country range covers its address.",
+    "applies_to": ["Transaction", "IpRange"],
+    "trigger_event": "A Transaction has no FROM_IP_RANGE edge after IP ingestion.",
+    "trigger_condition": {"subject_type": "Transaction", "edge_orientation": "outgoing", "edge_type": "FROM_IP_RANGE", "direction": "lacks", "target_type": "IpRange"},
+    "preconditions": ["IP ingestion has completed for the declared snapshot"],
+    "input_parameters": ["transaction_id"],
+    "expected_effects": ["route the transaction to data-quality remediation"],
+    "guardrails": {"is_destructive": false, "is_reversible": true, "requires_human_approval": true, "notes": ["never declines a purchase solely because ingestion is incomplete"]}
+  },
+  {
+    "name": "AuditSourceIpUsage",
+    "description": "Inverse risk audit: inspect every transaction attributed to a known IP country range.",
+    "applies_to": ["IpRange", "Transaction"],
+    "trigger_event": "An IpRange is selected for retrospective country-risk review.",
+    "trigger_condition": {"subject_type": "IpRange", "edge_orientation": "incoming", "edge_type": "FROM_IP_RANGE", "direction": "lacks", "target_type": "IpRange"},
+    "preconditions": ["the IP range is the declared graph range entity"],
+    "input_parameters": ["range_id", "review_window"],
+    "expected_effects": ["list transactions attributable to the range"],
+    "guardrails": {"is_destructive": false, "is_reversible": true, "requires_human_approval": true, "notes": ["audit is read-only and does not label transactions as fraud"]}
+  },
+  {
+    "name": "EscalateConfirmedFraudCluster",
+    "description": "Human escalation for transactions already labeled as confirmed fraud in the pinned source snapshot.",
+    "applies_to": ["Transaction"],
+    "trigger_event": "A retrospective snapshot labels a Transaction as confirmed fraud.",
+    "preconditions": ["the fraud label is authoritative for the snapshot date"],
+    "input_parameters": ["transaction_id", "case_queue"],
+    "expected_effects": ["create a retrospective case for fraud operations"],
+    "guardrails": {"is_destructive": false, "is_reversible": true, "requires_human_approval": true, "notes": ["labels are retrospective evidence, not automated customer outcomes"]}
+  },
+  {
+    "name": "RemediateMissingDeviceInventory",
+    "description": "Data completeness follow-up when a transaction device is not present in the device inventory.",
+    "applies_to": ["Transaction", "Device"],
+    "trigger_event": "A Transaction has no USED_DEVICE edge to a known Device.",
+    "preconditions": ["device inventory ingestion has completed"],
+    "input_parameters": ["transaction_id", "device_id"],
+    "expected_effects": ["request device metadata enrichment"],
+    "guardrails": {"is_destructive": false, "is_reversible": true, "requires_human_approval": true, "notes": ["missing inventory is not evidence of fraud"]}
+  }
+]
