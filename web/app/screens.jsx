@@ -717,11 +717,8 @@ function TableSnapshotTrial({ tenantId, language }) {
   };
   const impactReport = impactQuery.data;
   const reviewable = (impactReport?.cases || []).filter(row => row.review_revision);
-  const reviewsQuery = useApiData("domainPackImpactReviews", [
-    tenantId, packId, impactReport?.action ? "condition" : "schema",
-    impactReport?.action || impactReport?.relation || "", impactReport?.candidate_hash || "",
-  ], { enabled: !!impactReport });
-  const feedback = Object.fromEntries((reviewsQuery.data?.reviews || []).map(row => [row.case_id, row]));
+  const reviewAgreement = impactReport?.review_agreement;
+  const agreementByCase = Object.fromEntries((reviewAgreement?.cases || []).map(row => [row.case_id, row]));
   async function saveImpactReview(row, item) {
     await window.AL_API.saveDomainPackImpactReview(tenantId, packId, {
       candidate_kind: impactReport.action ? "condition" : "schema",
@@ -738,7 +735,7 @@ function TableSnapshotTrial({ tenantId, language }) {
         follow_up: item.follow_up,
       },
     });
-    await reviewsQuery.refetch();
+    await impactQuery.refetch();
     return true;
   }
   if (packsQuery.data && !tablePacks.length) return null;
@@ -815,23 +812,12 @@ function TableSnapshotTrial({ tenantId, language }) {
           {" · "}{t("Outside scope", "范围外")} {impactQuery.data.unaffected}
         </p>
         <div className="row-flex" style={{ flexWrap: "wrap", marginBottom: 8 }}>
-          <span role="status">{t("Reviewed in this browser", "此浏览器已审核")}
-            {Object.keys(feedback).length}/{reviewable.length}</span>
-          <button type="button" className="btn sm" disabled={!Object.keys(feedback).length}
-                  onClick={() => {
-                    const payload = {
-                      schema_version: 1, tenant: tenantId, pack_id: impactReport.pack_id,
-                      ...(impactReport.action
-                        ? { action: impactReport.action, baseline_condition: impactReport.baseline_condition,
-                            candidate_condition: impactReport.candidate_condition }
-                        : { relation: impactReport.relation, baseline_schema: impactReport.baseline_schema,
-                            candidate_schema: impactReport.candidate_schema }),
-                      cases: reviewable.filter(row => feedback[row.id]).map(row => ({ ...row, feedback: feedback[row.id] })),
-                    };
-                    downloadReplayJson(payload, impactReport.pack_id + "-table-impact-review.json");
-                  }}>
-            {t("Export reviews (JSON)", "导出审核意见（JSON）")}
-          </button>
+          <span role="status">{t("Server reviews", "服务端审核")}
+            {reviewAgreement?.counts?.reviewed_cases || 0}/{reviewable.length}
+          </span>
+          <span>{t("Reviewers", "审核人")} · {reviewAgreement?.counts?.reviewers || 0}</span>
+          <span>{t("Verdict disagreements", "判定分歧")} · {reviewAgreement?.counts?.verdict_disagreements || 0}</span>
+          <span>{t("Next-step disagreements", "处理分歧")} · {reviewAgreement?.counts?.follow_up_disagreements || 0}</span>
         </div>
         {reviewable.length > 0 && <ReplayReviewComparison tenant={tenantId} report={impactReport} verdicts={labels}
           followUps={followUps} t={t} compareReviews={compareTableImpactReviews} filenameSuffix="table-impact-comparison" />}
@@ -847,8 +833,18 @@ function TableSnapshotTrial({ tenantId, language }) {
                 {JSON.stringify({relation: row.after.relation, trigger_status: row.after.trigger_status,
                   condition_direction: row.after.condition_direction, evidence: row.after.evidence}, null, 2)}
               </pre>}
-              {row.review_revision && <CaseFeedbackForm key={feedback[row.id]?.saved_at || "new"}
-                saved={feedback[row.id]} candidateVerdict={row.after?.trigger_status || "unknown"}
+              {agreementByCase[row.id]?.reviews?.length > 0 && <div>
+                {agreementByCase[row.id].reviews.map(review => <p key={review.reviewer}>
+                  <strong>{labels[review.reviewed_verdict] || review.reviewed_verdict}</strong>
+                  {" · "}{followUps[review.follow_up] || review.follow_up}
+                  {" · "}{review.reviewer}
+                  <span className="mono"> · {review.reason}</span>
+                </p>)}
+                {(agreementByCase[row.id].verdict_disagreement || agreementByCase[row.id].follow_up_disagreement) &&
+                  <p role="alert">{t("Reviewers disagree.", "审核人意见存在分歧。")}</p>}
+              </div>}
+              {row.review_revision && <CaseFeedbackForm key={row.id + ":" + row.review_revision + ":" + (agreementByCase[row.id]?.reviews.length || 0)}
+                saved={null} candidateVerdict={row.after?.trigger_status || "unknown"}
                 verdicts={labels} followUps={followUps}
                 onSave={item => saveImpactReview(row, item)} t={t} />}
             </details>;

@@ -55,6 +55,7 @@ class FakeReviewRepository:
     def __init__(self):
         self.tenant_registry = FakeTenantRegistry()
         self.last_filters = None
+        self.replay_reviews = []
 
     def tenant(self, tenant_id=None):
         return self.tenant_registry.get(tenant_id)
@@ -100,12 +101,13 @@ class FakeReviewRepository:
             "reviewer": payload["reviewer"], "saved_at": "2026-12-28T00:00:00Z",
         }
         self.last_replay_review = {**payload, "tenant_id": tenant.tenant_id}
-        return {"review": review, "reviews": [review], "candidate_hash": payload["candidate_hash"]}
+        self.replay_reviews.append(review)
+        return {"review": review, "reviews": self.replay_reviews, "candidate_hash": payload["candidate_hash"]}
 
     def list_replay_case_reviews(self, tenant, pack_id, candidate_kind, candidate_key, candidate_hash):
         if candidate_kind not in ("schema", "condition"):
             raise ValueError("candidate_kind must be schema or condition.")
-        return {"reviews": [], "candidate_hash": candidate_hash}
+        return {"reviews": list(self.replay_reviews), "candidate_hash": candidate_hash}
 
 
 class FakeReasoningRepository:
@@ -373,6 +375,21 @@ class ServerApiContractTest(unittest.TestCase):
         })
         _, _, changed = self._request_json(f"{base}/{action}/condition-impact?tenant={tenant_id}&{condition}")
         self.assertEqual(changed["counts"], {"changed": 2, "unchanged": 2, "blocked": 0})
+        self.review_repository.replay_reviews = [{
+            "case_id": "transaction-has-source-ip", "case_revision": changed["cases"][0]["review_revision"],
+            "decision": "confirm", "reviewed_verdict": "met", "reason": "Evidence matches.",
+            "follow_up": "none", "reviewer": "A", "saved_at": "2026-12-28T00:00:00Z",
+        }, {
+            "case_id": "transaction-has-source-ip", "case_revision": changed["cases"][0]["review_revision"],
+            "decision": "overturn", "reviewed_verdict": "unmet", "reason": "Predicate is reversed.",
+            "follow_up": "revise_rule", "reviewer": "B", "saved_at": "2026-12-28T00:01:00Z",
+        }]
+        _, _, agreement = self._request_json(f"{base}/{action}/condition-impact?tenant={tenant_id}&{condition}")
+        self.assertEqual(agreement["review_agreement"]["counts"], {
+            "reviewed_cases": 1, "reviewers": 2,
+            "verdict_disagreements": 1, "follow_up_disagreements": 1,
+        })
+        self.assertTrue(agreement["review_agreement"]["cases"][0]["verdict_disagreement"])
 
     def test_replay_case_reviews_are_server_persisted_and_tenant_scoped(self):
         tenant_id = "fraud-ecommerce-v1"
