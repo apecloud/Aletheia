@@ -661,6 +661,88 @@ function GitHubConditionPreview({ tenantId, action, subjectType, relation, langu
 }
 
 /* ---------------- ONTOLOGY ---------------- */
+function TableSnapshotTrial({ tenantId, language }) {
+  const t = (en, zh) => tXS(language, en, zh);
+  const [questionId, setQuestionId] = useStateXS("");
+  const [subjectId, setSubjectId] = useStateXS("");
+  const [snapshot, setSnapshot] = useStateXS("");
+  const packsQuery = useApiData("domainPacks", [tenantId]);
+  const tablePacks = (packsQuery.data || []).filter(pack => pack.source_kind === "table_snapshot");
+  const packId = tablePacks[0]?.id || "";
+  const packQuery = useApiData("domainPack", [tenantId, packId], { enabled: !!packId });
+  const pack = packQuery.data;
+  const questions = pack?.competency_questions || [];
+  const question = questions.find(row => row.id === questionId) || questions[0];
+  const scopedSnapshot = snapshot || question?.snapshot || "";
+  const trialQuery = useApiData("domainPackActionTrial", [
+    tenantId, question?.action || "", question?.subject_type || "", "", subjectId,
+    packId, scopedSnapshot,
+  ], { enabled: !!pack && !!question && !!subjectId });
+  const result = trialQuery.data?.number === Number(subjectId) && !trialQuery.error ? trialQuery.data : null;
+  const labels = {
+    met: t("Met", "成立"), unmet: t("Unmet", "不成立"), unknown: t("Insufficient evidence", "证据不足"),
+  };
+  if (packsQuery.data && !tablePacks.length) return null;
+
+  function usePinnedCase(event) {
+    event.preventDefault();
+    setSubjectId(question?.number ? String(question.number) : "");
+    setSnapshot(question?.snapshot || "");
+  }
+
+  return <Panel eyebrow={t("Business question trial", "业务问题试算")} title={pack?.display_name || t("Table snapshot", "表快照")} style={{ marginBottom: 18 }}>
+    {packsQuery.error && <p role="alert">{packsQuery.error.message}</p>}
+    {packQuery.error && <p role="alert">{packQuery.error.message}</p>}
+    {!pack && packsQuery.loading && <p role="status">{t("Loading domain pack…", "正在加载域包…")}</p>}
+    {pack && !question && <p role="status">{t("No competency questions are pinned for this pack.", "该域包未固定业务问题。")}</p>}
+    {pack && question && <>
+      <form className="row-flex" style={{ flexWrap: "wrap" }} onSubmit={usePinnedCase}>
+        <label>{t("Competency question", "能力问题")}
+          <select className="input" value={question.id} onChange={event => {
+            setQuestionId(event.target.value);
+            setSubjectId("");
+            setSnapshot("");
+          }} aria-label={t("Competency question", "能力问题")}>
+            {questions.map(row => <option key={row.id} value={row.id}>{row.id}</option>)}
+          </select>
+        </label>
+        <label>{t("Object ID", "对象 ID")}
+          <input className="input" value={subjectId} onChange={event => setSubjectId(event.target.value)}
+                 placeholder={String(question.number)} aria-label={t("Object ID", "对象 ID")} />
+        </label>
+        <label>{t("Snapshot", "快照")}
+          <select className="input" value={scopedSnapshot} onChange={event => {
+            setSnapshot(event.target.value);
+            setSubjectId("");
+          }} aria-label={t("Snapshot", "快照")}>
+            {pack.snapshot_sets.map(name => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </label>
+        <button className="btn sm" type="submit">{t("Use pinned case", "使用固定案例")}</button>
+      </form>
+      <p style={{ marginTop: 10 }}><strong>{question.question}</strong></p>
+      <p className="mono" style={{ color: "var(--muted)" }}>
+        {question.subject_type} · {question.action} · {scopedSnapshot}
+      </p>
+      {trialQuery.loading && <p role="status">{t("Running read-only trial…", "正在运行只读试算…")}</p>}
+      {trialQuery.error && <p role="alert">{trialQuery.error.message}</p>}
+      {result && <>
+        <p><strong>{t("Result", "结果")}</strong> · {labels[result.trigger_status] || result.trigger_status}
+          {" · "}{result.edge_direction} {result.relation}
+          {" · "}{t("Snapshot absence", "快照缺失")} {labels[result.missing_in_snapshot] || result.missing_in_snapshot}
+          {" · "}{t("History absence", "历史缺失")} {labels[result.missing_in_history] || result.missing_in_history}
+        </p>
+        <div className="mono" style={{ fontSize: 12 }}>
+          {result.evidence.length === 0 && t("No matching edge in evidence scope.", "证据范围内没有命中关系。")}
+          {result.evidence.map((edge, index) => <pre key={index} style={{ margin: "8px 0", whiteSpace: "pre-wrap" }}>
+            {JSON.stringify(edge, null, 2)}
+          </pre>)}
+        </div>
+      </>}
+    </>}
+  </Panel>;
+}
+
 function Ontology({ data, tenant, language }) {
   const initialOntologyTab = (() => {
     try {
@@ -1228,6 +1310,7 @@ function Ontology({ data, tenant, language }) {
               <div style={{ display: "flex", gap: 8, color: "var(--changes)" }}><span>●</span><span>{tXS(language, "Reasoning may cite this page as basis only", "推理只能把该页作为依据引用")}</span></div>
               <div style={{ display: "flex", gap: 8, color: "var(--muted)" }}><span>●</span><span>{tXS(language, "Workspace remains a lightweight Work Queue", "Workspace 保持为轻量工作队列")}</span></div>
             </div>
+            <TableSnapshotTrial tenantId={tenantId} language={language} />
           </div>
         </div>
       </div>

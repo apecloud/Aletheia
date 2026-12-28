@@ -16,6 +16,7 @@ from sqlalchemy import bindparam, create_engine, text
 from aletheia.core.tenant_registry import TenantRegistry
 from aletheia.domain_pack import DomainPackError, list_domain_packs, load_domain_pack
 from aletheia.ontology.github_snapshot import RELATIONS, SNAPSHOT_DIR, action_trial, snapshot_preview
+from aletheia.ontology.table_snapshot import action_trial as table_action_trial
 from aletheia.interfaces.api.helpers import DB_URL, SOURCE_DB_URL, STATIC_ROOT
 from aletheia.interfaces.api.http_server import LocalThreadingHTTPServer
 from aletheia.interfaces.api.repositories.review import ReviewRepository
@@ -67,9 +68,13 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
                 if pack.tenant_id != tenant.tenant_id:
                     self._send_error(HTTPStatus.NOT_FOUND, "Domain pack is not available for this tenant.")
                     return
+                if pack.action(action_name) is None:
+                    self._send_error(HTTPStatus.NOT_FOUND, "Action is not declared by this domain pack.")
+                    return
+                source_kind = pack.manifest["source"]["kind"]
                 query = parse_qs(parsed.query)
                 relation = (pack.action(action_name) or {}).get("trigger_condition", {}).get("edge_type")
-                if relation:
+                if relation and source_kind == "github_snapshot":
                     source, target = pack.edge_types[relation]["domain"], pack.edge_types[relation]["range"]
                     edge = self.repository.get_artifact(tenant, f"link:{relation.lower()}") or {}
                     definition = edge.get("payload") or {}
@@ -77,15 +82,27 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
                             or not set(target or []) & set(definition.get("range") or [])):
                         self._send_error(HTTPStatus.CONFLICT, f"An approved {source[0]} → {relation} → {target[0]} definition is required.")
                         return
+                elif source_kind != "table_snapshot":
+                    self._send_error(HTTPStatus.CONFLICT, f"Source kind {source_kind!r} has no action evaluator.")
+                    return
                 try:
                     number = int(query["number"][0]) if query.get("number", [""])[0] else None
-                    trial = action_trial(
-                        pack,
-                        action_name,
-                        subject_type=query.get("type", [None])[0],
-                        number=number,
-                        snapshot_set=query.get("snapshot", [None])[0],
-                    )
+                    if source_kind == "github_snapshot":
+                        trial = action_trial(
+                            pack,
+                            action_name,
+                            subject_type=query.get("type", [None])[0],
+                            number=number,
+                            snapshot_set=query.get("snapshot", [None])[0],
+                        )
+                    else:
+                        trial = table_action_trial(
+                            pack,
+                            action_name,
+                            subject_type=query.get("type", [None])[0],
+                            number=number,
+                            snapshot_set=query.get("snapshot", [None])[0],
+                        )
                 except DomainPackError as exc:
                     self._send_error(HTTPStatus.BAD_REQUEST, str(exc))
                     return
@@ -106,7 +123,11 @@ class AletheiaServerHandler(BaseHTTPRequestHandler):
             if pack.tenant_id != tenant.tenant_id:
                 self._send_error(HTTPStatus.NOT_FOUND, "Domain pack is not available for this tenant.")
                 return
-            self._send_json({"tenant": tenant.public_dict(), "pack": pack.summary()})
+            self._send_json({"tenant": tenant.public_dict(), "pack": {
+                **pack.summary(),
+                "actions": pack.actions,
+                "competency_questions": pack.competency_questions,
+            }})
             return
         if parsed.path == "/api/artifacts":
             filters = {key: values[0] for key, values in parse_qs(parsed.query).items() if values and values[0]}
